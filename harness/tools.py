@@ -160,7 +160,7 @@ def tool_specs(role: str) -> list[dict]:
         "git_status": "Show git status of the isolated worktree.",
         "git_diff": "Show staged and unstaged changes against HEAD in the isolated worktree.",
         "delegate": "Ask a helper to inspect an independent question and return evidence.",
-        "set_plan": "Replace the live plan with evidence-backed steps before editing.",
+        "set_plan": "Update the live plan with evidence-backed steps when it helps coordinate the work.",
     }
     specs = []
     for name in sorted(ROLE_TOOLS[role]):
