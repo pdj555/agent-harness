@@ -20,8 +20,11 @@ import { getVercelOidcToken } from "@vercel/oidc";
 
 const REPO = "https://github.com/pdj555/agent-harness.git";
 const COMMIT = "e929e0283d2a4356067e8e7b1c307a2bf932c130";
-// HARNESS_MODEL overrides the model, for example anthropic/claude-sonnet-5.5 once the team has credit.
+// HARNESS_MODEL is the model to run. The gateway serves it only once the team has AI
+// Gateway credit; until then runs use FALLBACK_MODEL, which the free tier serves, and the
+// check repeats every ten minutes, so adding credit switches runs over with no redeploy.
 const MODEL = process.env.HARNESS_MODEL || "openai/gpt-6.2-sol";
+const FALLBACK_MODEL = process.env.HARNESS_FALLBACK_MODEL || "openai/gpt-5.2";
 // Live runs are invite-only: the browser sends a code from ACCESS_CODES (comma-separated).
 // With no codes configured nobody gets in, so a missing env var fails closed.
 const ACCESS_CODES = (process.env.ACCESS_CODES ?? "").split(",").map((c) => c.trim()).filter(Boolean);
@@ -112,6 +115,27 @@ function admitted(request) {
   return ACCESS_CODES.some((code) => timingSafeEqual(given, createHash("sha256").update(code).digest()));
 }
 
+/** MODEL if the gateway serves it to this team, else FALLBACK_MODEL. A refusal costs nothing. */
+async function pickModel(token, cache) {
+  if (MODEL === FALLBACK_MODEL) return MODEL;
+  const key = `live:served:${MODEL}`;
+  const seen = await cache.get(key);
+  if (seen === "yes" || seen === "no") return seen === "yes" ? MODEL : FALLBACK_MODEL;
+  let ok = true;
+  try {
+    const res = await fetch(`https://${GATEWAY}/v1/messages`, {
+      method: "POST",
+      headers: { "x-api-key": token, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({ model: MODEL, max_tokens: 16, messages: [{ role: "user", content: "ok" }] }),
+    });
+    ok = res.status !== 402 && res.status !== 403; // only "not on your plan" switches models
+  } catch (error) {
+    console.error("live: model check", error);
+  }
+  await cache.set(key, ok ? "yes" : "no", { ttl: 600, name: "live model check" });
+  return ok ? MODEL : FALLBACK_MODEL;
+}
+
 function policy(token) {
   // The SDK inside sends x-api-key; the gateway also takes a bearer token. Both carry the
   // project's OIDC token, added here at the network edge.
@@ -155,6 +179,7 @@ export async function POST(request) {
   if (!scripted) await cache.set(hourKey, used + 1, { ttl: 3600, name: "live per-address count" });
 
   const token = await getVercelOidcToken();
+  const model = scripted ? "scripted" : await pickModel(token, cache);
   const stop = new AbortController();
   request.signal?.addEventListener("abort", () => stop.abort());
 
@@ -169,7 +194,7 @@ export async function POST(request) {
         }
       };
       try {
-        send({ type: "sandbox", name, model: scripted ? "scripted" : MODEL });
+        send({ type: "sandbox", name, model });
         sandbox = await Sandbox.fork({
           sourceSandbox: source,
           name,
@@ -187,7 +212,7 @@ export async function POST(request) {
           env: {
             ANTHROPIC_API_KEY: "added-by-the-sandbox-network-policy",
             ANTHROPIC_BASE_URL: `https://${GATEWAY}`,
-            HARNESS_MODEL: MODEL,
+            HARNESS_MODEL: scripted ? MODEL : model,
             HARNESS_MAX_STEPS: "12",
             PYTHONUNBUFFERED: "1",
           },
@@ -246,7 +271,7 @@ export async function POST(request) {
 // GET reports the limits. GET ?warm=1 prepares the base sandbox ahead of the first run,
 // since that takes about a minute and is shared by every run after it.
 export async function GET(request) {
-  const out = { model: MODEL, invite_only: true, runs_per_day: RUNS_PER_DAY, day_cap_usd: DAY_CAP_USD };
+  const out = { model: MODEL, fallback_model: FALLBACK_MODEL, invite_only: true, runs_per_day: RUNS_PER_DAY, day_cap_usd: DAY_CAP_USD };
   if (new URL(request.url).searchParams.get("warm") === "1") {
     try {
       out.base = await base(await payload());
