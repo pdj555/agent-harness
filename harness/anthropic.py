@@ -40,7 +40,16 @@ class AnthropicProvider:
         if self._client is None:
             from anthropic import Anthropic
 
-            self._client = Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"], timeout=600.0, max_retries=2)
+            # anthropic SDK 2.8 sends the key only as Authorization: Bearer;
+            # the API's canonical key header is x-api-key, so send it
+            # explicitly. Without it, key-auth requests 401 behind any
+            # gateway that routes on x-api-key.
+            self._client = Anthropic(
+                api_key=os.environ["ANTHROPIC_API_KEY"],
+                timeout=600.0,
+                max_retries=2,
+                default_headers={"x-api-key": os.environ["ANTHROPIC_API_KEY"]},
+            )
         try:
             with self._client.messages.stream(**payload) as stream:
                 response = stream.get_final_message()
