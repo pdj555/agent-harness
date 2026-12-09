@@ -1,0 +1,13 @@
+/* Live mode: yellow means running now */
+.tabs button[aria-selected="true"].live { background: var(--mark); color: var(--ink); }
+.replay:disabled { opacity: 0.35; cursor: default; }
+.replay:disabled:hover { background: var(--paper); }
+.live-intro { padding: 0 0 22px; border-bottom: 2px solid var(--ink); margin-bottom: 22px; }
+.live-intro .verdict strong, .live-status { background: none; padding: 0; }
+.go { font: 800 18px/1 var(--sans); font-stretch: 112%; padding: 15px 22px; border: 0; border-radius: 0; background: var(--ink); color: var(--paper); cursor: pointer; }
+.go:hover { background: var(--mark); color: var(--ink); }
+.live-status { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; padding-bottom: 16px; border-bottom: 2px solid var(--ink); margin-bottom: 18px; }
+.live-status #elapsed { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.pulse { width: 12px; height: 12px; background: var(--mark); box-shadow: inset 0 0 0 2px var(--ink); flex: none; animation: pulse 1s steps(2, jump-none) infinite; }
+@keyframes pulse { 50% { background: var(--paper); } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }

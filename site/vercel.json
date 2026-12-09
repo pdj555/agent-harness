@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/live.js": { "maxDuration": 300, "includeFiles": "api/_payload/**" }
+  }
+}

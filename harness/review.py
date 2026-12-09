@@ -127,6 +127,7 @@ def run_review(
     stage: Stage,
     verification: Verification,
     review_with: Callable[[str], dict] | None = None,
+    reviewer_name: str = "model",
 ) -> dict:
     """Software-gated review, plus an independent model when one is configured.
 
@@ -143,7 +144,7 @@ def run_review(
             raise
         except Exception as exc:  # a reviewer that cannot answer must not approve
             verdict = {"ship": False, "findings": [f"reviewer failed: {exc}"]}
-        reviewer = "software + model"
+        reviewer = f"software + {reviewer_name}"
         if (
             not isinstance(verdict, dict)
             or set(verdict) != {"ship", "findings"}
@@ -160,7 +161,7 @@ def run_review(
     if passed:
         summary = "Implementation changed. Tests remain. No blocking findings."
         if reviewer != "software":
-            summary += " Independent model approved."
+            summary += f" Independent {reviewer_name} approved."
     else:
         summary = "Review blocked: " + "; ".join(findings)
     return {

@@ -14,3 +14,7 @@ build/
 htmlcov/
 .DS_Store
 *.log
+
+# Generated at deploy time from the repo (see site/api/live.js)
+site/api/_payload/
+site/node_modules/

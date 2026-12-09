@@ -1,0 +1,11 @@
+{
+  "name": "agent-harness-site",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "dependencies": {
+    "@vercel/functions": "3.12.1",
+    "@vercel/oidc": "5.0.1",
+    "@vercel/sandbox": "2.9.2"
+  }
+}

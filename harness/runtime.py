@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from harness.agents import (
     AGENT_NAMES,
@@ -65,15 +66,21 @@ def execute_run(
     store: Store,
     config: Config,
     provider: Provider | Agent | None = None,
+    reviewer: Any | None = None,
 ) -> None:
     """Drive one run to a terminal status.
 
     Every exit path lands in ``completed``, ``failed``, or ``stopped``. An
     unexpected exception is recorded as a failed run instead of dying inside the
     background thread and leaving the row in ``running`` forever.
+
+    ``reviewer`` replaces the engine's default independent reviewer. It needs
+    ``name``, ``review(prompt, ctx) -> {"ship", "findings"}`` and ``close()``, and an
+    optional ``kind`` that names it in the review summary (default "model"). It
+    only ever sees a change the checks and the diff rules already passed.
     """
     try:
-        _execute_run(run_id, store=store, config=config, provider=provider)
+        _execute_run(run_id, store=store, config=config, provider=provider, reviewer=reviewer)
     except Exception as exc:
         current = store.get_run(run_id)
         if current is None or current.status in TERMINAL_STATUSES:
@@ -88,7 +95,12 @@ def execute_run(
 
 
 def _execute_run(
-    run_id: str, *, store: Store, config: Config, provider: Provider | Agent | None
+    run_id: str,
+    *,
+    store: Store,
+    config: Config,
+    provider: Provider | Agent | None,
+    reviewer: Any | None = None,
 ) -> None:
     run = store.get_run(run_id)
     if run is None:
@@ -144,7 +156,8 @@ def _execute_run(
     )
     try:
         agent = make_agent(engine, provider)
-        reviewer = make_reviewer(engine) if engine in AGENT_NAMES else None
+        if reviewer is None:
+            reviewer = make_reviewer(engine) if engine in AGENT_NAMES else None
     except Exception as exc:
         store.update_run(run_id, status="failed", result=f"Provider failed: {exc}", blockers=["provider"])
         return
@@ -267,7 +280,11 @@ def _drive(
                     review_prompt(objective, diff, _evidence.exit_code, _evidence.output), ctx
                 )
 
-        review = run_review(stage, evidence, review_with)
+        kind = getattr(reviewer, "kind", None)
+        if kind is None:
+            review = run_review(stage, evidence, review_with)
+        else:
+            review = run_review(stage, evidence, review_with, kind)
         store.update_run(run_id, review=review)
         store.add_event(run_id, "decision", review["summary"])
 
