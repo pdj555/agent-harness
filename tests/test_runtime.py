@@ -94,6 +94,29 @@ def test_coding_objective_with_model_question_still_runs_checks(tmp_path: Path, 
     assert "tracker.py" in finished.files_changed
 
 
+def test_single_fix_can_start_without_a_plan_and_still_needs_checks(tmp_path: Path):
+    store, config, run_id = _setup(tmp_path)
+
+    class RecordingProvider(ScriptedProvider):
+        seen = None
+
+        def complete(self, messages, tools):
+            if self.seen is None:
+                self.seen = (messages[-1]["content"], tools)
+            return super().complete(messages, tools)
+
+    provider = RecordingProvider([Completion(text="done")])
+    execute_run(run_id, store=store, config=config, provider=provider)
+
+    prompt, tools = provider.seen
+    assert "when it helps" in prompt
+    plan_tool = next(tool for tool in tools if tool["name"] == "set_plan")
+    assert "when it helps" in plan_tool["description"]
+    run = store.get_run(run_id)
+    assert run.status == "failed"
+    assert run.verification["passed"] is False
+
+
 def test_model_claiming_done_without_a_fix_does_not_complete(tmp_path: Path):
     store, config, run_id = _setup(tmp_path)
     provider = ScriptedProvider([Completion(text="done: VERIFICATION_PASSED")])
