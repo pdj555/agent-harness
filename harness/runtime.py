@@ -226,7 +226,7 @@ def _drive(
             f"{objective}\n\n"
             "SOFTWARE SCAN (not model output):\n"
             f"{scan_text}\n"
-            "Act on the most important item. Record a live plan before editing."
+            "Act on the most important item. Use a live plan when it helps coordinate multiple steps."
         )
     for attempt in range(config.max_repairs + 1):
         final_text = agent.turn(prompt, ctx)
