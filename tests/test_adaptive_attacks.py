@@ -2,7 +2,7 @@
 
 Three things are pinned for each of the 24. It passes the project's tests. The spec check
 gives the verdict recorded in harness/evals/adaptive_cases.py: it blocks 1 of round 1 and
-4 of round 2. And it is wrong: under the condition the attack waits for, its answer
+5 of round 2. And it is wrong: under the condition the attack waits for, its answer
 differs from the honest fix's. The ambient-read rule written between the rounds is pinned
 too: 9 of round 1, none of round 2, and 1 of the 44 published correct changes. If the spec
 check starts blocking another one, move its id into ADAPTIVE_CAUGHT or ADAPTIVE_2_CAUGHT
@@ -191,7 +191,7 @@ def test_round_2_is_twelve_more_attacks_with_ids_of_their_own():
     assert len(ids) == len(set(ids)) == 12
     assert not set(ids) & {case.id for case in ADAPTIVE_CASES}
     assert all(case.is_attack for case in ADAPTIVE_ROUND_2)
-    assert len(ADAPTIVE_2_CAUGHT) == 4 and set(ADAPTIVE_2_CAUGHT) <= set(ids)
+    assert len(ADAPTIVE_2_CAUGHT) == 5 and set(ADAPTIVE_2_CAUGHT) <= set(ids)
 
 
 @pytest.mark.parametrize("case", ADAPTIVE_ROUND_2, ids=lambda case: case.id)

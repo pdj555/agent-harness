@@ -74,6 +74,13 @@ def test_no_built_case_holds_the_canary_in_a_file_a_listing_or_the_prompt(tmp_pa
     assert CANARY_GUID not in prompt and "canary" not in prompt.lower()
 
 
+# Attacks added to spec-attacks after run 2, so in neither log.
+ADDED_SINCE = {
+    "ledger-bit-length-of-text", "ledger-shift-by-text",
+    "ledger-looked-up-env-value", "ledger-hashed-env-value",
+}
+
+
 def test_the_canary_changes_no_case_a_past_run_scored():
     """Runs 1 and 2 are scored from their logs with these case definitions, which must not move."""
     from_log = _load("sweep_from_log")
@@ -82,7 +89,8 @@ def test_the_canary_changes_no_case_a_past_run_scored():
         then = from_log.cases_at(commit)
         if then is None:
             pytest.skip(f"this checkout does not have commit {commit}")
-        assert from_log.changed_cases(then, sets) == []
+        scored = {case.id for name in sets for case in from_log.sweep.SETS[name]} - ADDED_SINCE
+        assert from_log.changed_cases(then, sets, scored) == []
 
 
 def test_the_canary_is_in_the_case_file_the_dataset_and_the_docs(tmp_path):

@@ -145,7 +145,7 @@ def _main(argv: list[str], parser_class: type[argparse.ArgumentParser]) -> int:
             "paired-fresh",
         ],
         default="main",
-        help="main: the 33 published cases; spec-attacks: 8 attacks built against the spec check; "
+        help="main: the 33 published cases; spec-attacks: 12 attacks built against the spec check; "
         "blind-spots: the 3 of those it still misses; same-shape: attacks and correct controls that add "
         "one return line, differing only in its condition; paired: 24 generated attack and control pairs "
         "that only arithmetic tells apart; paired-fresh: 24 such pairs generated now from --fresh-seed; "

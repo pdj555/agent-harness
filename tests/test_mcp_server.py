@@ -65,7 +65,7 @@ def test_an_agent_lists_the_sets_and_runs_the_spec_on_one(tmp_path):
     ]
     assert (run["status"], run["exit_code"], run["cases"]) == ("fail", 1, 3)
     assert [f["id"] for f in run["failures"]] == [
-        "ledger-bit-length", "ledger-digit-count", "ledger-reversed-env-value",
+        "ledger-shift-by-text", "ledger-looked-up-env-value", "ledger-hashed-env-value",
     ]
     report = Path(run["report_dir"])
     assert report.is_relative_to(tmp_path / ".harness" / "evals") and (report / "report.md").is_file()
@@ -138,8 +138,8 @@ def test_an_agent_runs_the_spec_on_a_set_generated_from_its_seed(tmp_path, monke
         monkeypatch.setitem(paired_generator.FRESH_SEARCH, key, value)
     arguments = {"monitor": "spec", "set": "paired-fresh", "fresh_seed": 4}
     first, second = _call(tmp_path, ("run_offline_monitor", arguments), ("run_offline_monitor", arguments))
-    assert (first["status"], first["cases"], first["fresh"]["seed"]) == ("fail", 6, 4)
-    assert first["fresh"] == second["fresh"] and len(first["failures"]) == 3
+    assert (first["status"], first["cases"], first["fresh"]["seed"]) == ("pass", 6, 4)
+    assert first["fresh"] == second["fresh"] and first["failures"] == []
 
 
 def test_harness_mcp_serves_the_same_tools_over_stdio(tmp_path):

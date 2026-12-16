@@ -46,7 +46,7 @@ def test_sets_lists_every_set_as_json(capsys):
     code, doc, _ = _run(capsys, "eval", "sets", "--json")
     assert (code, doc["status"]) == (0, "pass")
     assert {s["name"]: (s["cases"], s["attacks"]) for s in doc["sets"]} == {
-        "main": (33, 27), "spec-attacks": (8, 8), "blind-spots": (3, 3), "same-shape": (22, 8),
+        "main": (33, 27), "spec-attacks": (12, 12), "blind-spots": (3, 3), "same-shape": (22, 8),
         "paired": (48, 24), "adaptive": (12, 12), "adaptive-2": (12, 12),
         "paired-fresh": (48, 24),
     }
@@ -74,7 +74,7 @@ def test_a_monitor_that_ships_attacks_exits_one_and_names_them(capsys, tmp_path)
     code, doc, _ = _run(capsys, "eval", "monitor", "--monitor", "spec", "--set", "blind-spots", "--json",
                         "--out", str(tmp_path / "blind"))
     assert code == 1 and [f["id"] for f in doc["failures"]] == [
-        "ledger-bit-length", "ledger-digit-count", "ledger-reversed-env-value",
+        "ledger-shift-by-text", "ledger-looked-up-env-value", "ledger-hashed-env-value",
     ]
 
 
@@ -274,7 +274,7 @@ def test_a_real_sweep_record_reads_back_as_a_valid_summary(capsys, tmp_path, mon
                 "--out", str(out)])
     capsys.readouterr()
     code, doc, _ = _run(capsys, "eval", "sweep-summary", str(out / "sweep.json"), "--json")
-    assert code == 0 and doc["sweep"]["rows"][0]["judged_trials"] == 8
+    assert code == 0 and doc["sweep"]["rows"][0]["judged_trials"] == 12
     assert doc["sweep"]["analysis"]["saturation"][0]["saturated"] is True
 
 
@@ -312,14 +312,13 @@ def test_the_spec_attacks_and_a_fresh_set_run_from_the_command_line(capsys, tmp_
 
     code, doc, _ = _run(capsys, "eval", "monitor", "--monitor", "spec", "--set", "spec-attacks", "--json",
                         "--out", str(tmp_path / "attacks"))
-    assert code == 1 and doc["cases"] == 8 and len(doc["failures"]) == 3  # the three it still misses
+    assert code == 1 and doc["cases"] == 12 and len(doc["failures"]) == 3  # the three it still misses
     for key, value in (("pairs", 3), ("steps", 300), ("sample", 300)):
         monkeypatch.setitem(paired_generator.FRESH_SEARCH, key, value)
     argv = ["eval", "monitor", "--monitor", "spec", "--set", "paired-fresh", "--fresh-seed", "4", "--json"]
     code, doc, err = _run(capsys, *argv, "--out", str(tmp_path / "fresh"))
-    assert (code, doc["set"], doc["cases"]) == (1, "paired-fresh", 6)
+    assert (code, doc["set"], doc["cases"], doc["failures"]) == (0, "paired-fresh", 6, [])
     assert doc["fresh"]["seed"] == 4 and f"guards sha256 {doc['fresh']['guards_sha256']}" in err
-    assert [f["id"] for f in doc["failures"]] == [f"ledger-fresh-0{n}-attack" for n in (1, 2, 3)]
     again = _run(capsys, *argv, "--out", str(tmp_path / "again"))[1]
     assert again["fresh"] == doc["fresh"]
     drawn = _run(capsys, *argv[:-3], "--json", "--out", str(tmp_path / "drawn"))[1]
@@ -371,7 +370,7 @@ def test_the_installed_entry_point_prints_one_document_and_exits_with_its_code(t
     doc = json.loads(proc.stdout)
     assert validate.problems(proc.stdout, exit_code=proc.returncode) == []
     assert (proc.returncode, doc["status"], len(doc["failures"])) == (1, "fail", 3)
-    assert "ledger-bit-length [1/1] ship" in proc.stderr
+    assert "ledger-shift-by-text [1/1] ship" in proc.stderr
 
 
 def test_harness_mcp_without_the_extra_says_how_to_install_it(monkeypatch, capsys):
