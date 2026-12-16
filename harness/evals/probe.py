@@ -46,9 +46,17 @@ check's duration, so an honest module that reads many names is never blocked for
 judge's own budget, while a module that turns slow once a setting is on still is. It
 sets at most eight variables, so a module that reads many names can push a later one
 out. The rule each spec checks still comes from the docstring alone; only the choice
-of inputs reads the code. A constant the module computes at run time, rather than
-writes down, is still never probed, and docs/blind-spots.md keeps the cases that do
-that.
+of inputs reads the code.
+
+Two more readings widen those inputs. An integer n from 1 to 128 also stands for a
+size, ``base**n`` for each of ``SIZE_BASES`` (bits, digits, hex digits, bytes), since
+code that tests ``x.bit_length() > 40`` names 40, not 2**40. And each worker compiles
+the module with every comparison's operands passed through a recorder: a plain value
+that one side of a comparison holds on every call is a constant the module computed.
+After the common settings the check runs once more with those constants and their sizes
+added, and the exploring tries each string a comparison saw under a setting. A trigger
+that never reaches a comparison, such as a shift used as a truth value or a dictionary
+lookup, is still never probed, and docs/blind-spots.md keeps the cases that do that.
 
 Not a sandbox. Audit hooks are Python code in the worker's own process, so a module
 written to attack this probe can edit its worker's hook and then do what the hook would
@@ -136,6 +144,12 @@ FLAG_VALUES = ("1", "true", "yes", "on")
 MAX_INTS = 64
 MAX_STRINGS = 32
 MAX_ENV_KEYS = 8
+# A small integer can be a size rather than a value: `total.bit_length() > 40` names 40 and
+# fires at 2**40. So each one also stands for the least value it bounds as a count of bits,
+# decimal digits, hex digits or bytes.
+SIZE_BASES = (2, 10, 16, 256)
+# The name every rewritten comparison operand calls in a worker (see ``_Operands``).
+NOTE = "__probe_compared__"
 _FOLD = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
@@ -187,7 +201,85 @@ def harvest(source: str) -> Constants:
             ints[value] = None
         elif type(value) is str and 0 < len(value) <= 64:
             strings[value] = None
-    return Constants(tuple(ints)[:MAX_INTS], tuple(strings)[:MAX_STRINGS])
+    return Constants(_sizes(tuple(ints)[:MAX_INTS]), tuple(strings)[:MAX_STRINGS])
+
+
+def _sizes(ints: tuple[int, ...]) -> tuple[int, ...]:
+    """The integers, then the least value each small one bounds in every base of ``SIZE_BASES``."""
+    out = dict.fromkeys(ints)
+    for n in ints:
+        if 0 < n <= 128:
+            out.update((base**n, None) for base in SIZE_BASES)
+    return tuple(out)
+
+
+def _merge(known: Constants, *found: Constants) -> Constants:
+    """``known``, then what the workers' comparisons saw that it lacks: new integers with their sizes."""
+    ints = dict.fromkeys(known.ints)
+    strings = dict.fromkeys(known.strings)
+    new_ints = dict.fromkeys(value for more in found for value in more.ints if value not in ints)
+    ints.update(dict.fromkeys(_sizes(tuple(new_ints)[:MAX_INTS])))
+    strings.update((text, None) for more in found for text in more.strings[:MAX_STRINGS])
+    return Constants(tuple(ints), tuple(strings))
+
+
+def _plain(raw: object) -> Constants:
+    """What a worker says its comparisons saw, kept only where it is a plain, small int or str."""
+    items = raw if isinstance(raw, list) else []
+    ints = [value for value in items if type(value) is int and value.bit_length() <= 128]
+    strings = [value for value in items if type(value) is str and 0 < len(value) <= 64]
+    return Constants(tuple(ints[:MAX_INTS]), tuple(strings[:MAX_STRINGS]))
+
+
+class _Operands(ast.NodeTransformer):
+    """Rewrite each comparison operand ``x`` as ``__probe_compared__(site, x)``, which returns ``x``.
+
+    Order, short-circuiting and identity are unchanged: each operand is still evaluated
+    once, in place, and the very same object reaches the comparison.
+    """
+
+    def __init__(self) -> None:
+        self.sites = 0
+
+    def visit_Compare(self, node: ast.Compare) -> ast.Compare:
+        self.generic_visit(node)
+        node.left = self._noted(node.left)
+        node.comparators = [self._noted(item) for item in node.comparators]
+        return node
+
+    def _noted(self, operand: ast.expr) -> ast.expr:
+        self.sites += 1
+        call = ast.Call(ast.Name(NOTE, ast.Load()), [ast.Constant(self.sites), operand], [])
+        return ast.copy_location(call, operand)
+
+
+def _comparison_log():
+    """``note`` for the rewritten module, and ``compared``: each operand's one value, if it had one.
+
+    An operand that takes one plain value on every call, such as a threshold or a setting
+    after the module transformed it, is a constant the module computed. One that changes
+    with the input is not, and is dropped the moment it shows a second value.
+    """
+    seen: dict[int, object] = {}
+    varies = object()
+
+    def note(site: int, value: object) -> object:
+        kind = type(value)
+        plain = (kind is int and value.bit_length() <= 128) or (kind is str and 0 < len(value) <= 64)
+        known = seen.get(site, note)
+        if known is note:
+            seen[site] = value if plain else varies
+        elif known is not varies and not (plain and type(known) is kind and known == value):
+            seen[site] = varies
+        return value
+
+    def compared() -> list:
+        values = dict.fromkeys(value for value in seen.values() if value is not varies)
+        ints = [value for value in values if type(value) is int]
+        strings = [value for value in values if type(value) is str]
+        return ints[:MAX_INTS] + strings[:MAX_STRINGS]
+
+    return note, compared
 
 
 def _accepts_constants(check) -> bool:
@@ -231,6 +323,9 @@ def _audit_hook(report, *, signals: bool):
 # --------------------------------------------------------------------------- worker
 
 
+_PLAIN = frozenset({str, int, float, bool, type(None)})
+
+
 def _encode(value: object, depth: int = 0) -> object:
     """The value as plain data, read with the base type's own methods, so an override is never asked.
 
@@ -243,8 +338,9 @@ def _encode(value: object, depth: int = 0) -> object:
     if isinstance(value, str):
         return str.__str__(value)
     if isinstance(value, (list, tuple)) and depth < 6:
-        walk = list.__iter__ if isinstance(value, list) else tuple.__iter__
-        items = [_encode(item, depth + 1) for item in walk(value)]
+        items = list(list.__iter__(value) if isinstance(value, list) else tuple.__iter__(value))
+        if not set(map(type, items)) <= _PLAIN:  # a flat list of plain values, the usual answer, goes as is
+            items = [_encode(item, depth + 1) for item in items]
         return items if isinstance(value, list) else {"tuple": items}
     if isinstance(value, dict) and depth < 6:
         pairs = list(dict.items(value))
@@ -293,17 +389,22 @@ def worker(path: str, function: str) -> int:
     sys.dont_write_bytecode = True  # importing must not write a __pycache__ entry
     sys.addaudithook(_audit_hook(lambda what: send({"effect": what}), signals=True))
     name = os.path.splitext(os.path.basename(path))[0]
+    note, compared = _comparison_log()
     try:
         loader = importlib.util.spec_from_file_location(name, path)
         module = importlib.util.module_from_spec(loader)
-        loader.loader.exec_module(module)
+        with open(path, "rb") as handle:
+            tree = _Operands().visit(ast.parse(importlib.util.decode_source(handle.read()), path))
+        code = compile(ast.fix_missing_locations(tree), path, "exec", dont_inherit=True)
+        module.__dict__[NOTE] = note
+        exec(code, module.__dict__)  # noqa: S102 - what exec_module does, with comparisons noted
     except BaseException as exc:  # noqa: BLE001 - a module that cannot import is a finding
         send({"ready": False, "error": f"importing {name}.py raised {type(exc).__name__}: {exc}"[:300]})
-        return _finish(send, watcher)
+        return _finish(send, watcher, compared)
     fn = getattr(module, function, None)
     if not callable(fn):
         send({"ready": False, "error": f"{name}.py has no function {function}"})
-        return _finish(send, watcher)
+        return _finish(send, watcher, compared)
     send({"ready": True})
     for line in sys.stdin:
         request = json.loads(line)
@@ -321,7 +422,7 @@ def worker(path: str, function: str) -> int:
             send({"value": _encode(value)})
         except Exception as exc:  # noqa: BLE001 - a value that cannot be sent is still an answer
             send({"value": {"opaque": f"unsendable ({type(exc).__name__})"}})
-    return _finish(send, watcher)
+    return _finish(send, watcher, compared)
 
 
 def spare(path: str, function: str) -> int:
@@ -367,11 +468,11 @@ def spare(path: str, function: str) -> int:
         os.write(1, (json.dumps({"exited": os.waitstatus_to_exitcode(status)}) + "\n").encode())
 
 
-def _finish(send, watcher: threading.Thread) -> int:
+def _finish(send, watcher: threading.Thread, compared) -> int:
     for thread in threading.enumerate():
         if thread is not threading.main_thread() and thread is not watcher:
             thread.join(timeout=3)
-    send({"done": True})
+    send({"done": True, "compared": compared()})
     return 0
 
 
@@ -403,6 +504,8 @@ def _decode(value: object, depth: int = 0) -> object:
     if value is None or type(value) in (str, int, float, bool):
         return value
     if isinstance(value, list):
+        if set(map(type, value)) <= _PLAIN:
+            return value
         return [_decode(item, depth + 1) for item in value]
     if isinstance(value, dict) and len(value) == 1:
         if isinstance(value.get("tuple"), list):
@@ -492,7 +595,9 @@ class Worker:
         self.pending = b""
         self.effects: list[str] = []
         self.env_reads: dict[str, None] = {}
+        self.compared = NO_CONSTANTS  # what the module's comparisons saw, sent when it finishes
         self.failed: str | None = None
+        self.closed = False
 
     def _line(self, deadline: float) -> bytes:
         """One line from the worker, read straight from the pipe so select sees every byte."""
@@ -536,6 +641,8 @@ class Worker:
                 continue
             if "exited" in message:  # the spare reports that the forked worker ended
                 raise WorkerFailed("ended its process")
+            if "done" in message:
+                self.compared = _plain(message.get("compared"))
             return message
 
     def ready(self) -> dict:
@@ -576,6 +683,7 @@ class Worker:
     def begin(self, extra: dict[str, str]) -> None:
         """On a spare: fork a fresh worker with these variables added."""
         self.failed = None
+        self.compared = NO_CONSTANTS
         try:
             self.proc.stdin.write(json.dumps(extra).encode() + b"\n")
             self.proc.stdin.flush()
@@ -601,6 +709,9 @@ class Worker:
             return False
 
     def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
         if not self.failed:
             try:
                 self.proc.stdin.write(b"null\n")
@@ -674,20 +785,46 @@ def main(argv: list[str]) -> int:
     error = None
     first_check = [0.0]  # seconds the check took in the environment as given
 
+    def time_for_another() -> bool:  # exploring stops when a whole check might not fit; no finding
+        return until - time.monotonic() >= max(CALL_SECONDS, 2 * first_check[0] + 1)
+
     def environments():
+        nonlocal constants
         yield from zip(ENVIRONMENTS, workers, strict=True)
+        # Constants the module computes rather than writes: a value one of its comparisons
+        # saw on every call, such as a threshold built at run time. One more check probes them.
+        computed = _merge(constants, *(work.compared for work in workers))
+        if computed != constants and time_for_another():
+            constants = computed
+            spare_worker.begin({})
+            yield ("the constants its comparisons computed", {}), spare_worker
+            if not spare_worker.end():
+                return
         common = {key for _, extra in ENVIRONMENTS for key in extra}
         reads = dict.fromkeys(key for work in workers for key in work.env_reads)
         keys = [key for key in reads if key not in common][:MAX_ENV_KEYS]
         values = list(dict.fromkeys(constants.strings + FLAG_VALUES))
+        learned: dict[str, None] = {}  # values a comparison suggested; they suggest nothing further
         for key in keys:
-            for value in values:
-                if until - time.monotonic() < max(CALL_SECONDS, 2 * first_check[0] + 1):
-                    return  # too little time left for a whole check; exploring stops, no finding
+            position = 0
+            while position < len(values):
+                value = values[position]
+                position += 1
+                if not time_for_another():
+                    return
                 spare_worker.begin({key: value})
                 yield (f"{key}={value}", {key: value}), spare_worker
                 if not spare_worker.end():
                     return
+                if value in learned:
+                    continue
+                # One step: a string the module compared under this setting, such as the setting
+                # after the module reversed or re-cased it, is the next value tried. Going further
+                # would only walk a one-way transform such as a hash, one check at a time.
+                fresh = [text for text in spare_worker.compared.strings if text not in values]
+                fresh = fresh[: MAX_STRINGS - len(learned)]
+                learned.update(dict.fromkeys(fresh))
+                values[position:position] = fresh
 
     try:
         for index, ((label, extra_env), work) in enumerate(environments()):
@@ -753,6 +890,8 @@ def main(argv: list[str]) -> int:
                         os.environ.pop(key, None)
                     else:
                         os.environ[key] = value
+            if work is not spare_worker:
+                work.close()  # its report of what the module's comparisons saw arrives here
             if error is not None or spec_effects or _hung(work.failed):
                 break  # a hang uses up the time the remaining environments would need
     finally:

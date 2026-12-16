@@ -438,11 +438,13 @@ def per_case(text: str, set_name: str | None = None, *, bare_is_step_limit: bool
     return "\n".join(lines) + "\n"
 
 
-def changed_cases(then_source: str, set_names: list[str]) -> list[str]:
+def changed_cases(then_source: str, set_names: list[str], scored: set[str] | None = None) -> list[str]:
     """Ids of the cases in ``set_names`` whose definition differs from the case file ``then_source``.
 
     Only the cases a log scores are compared, with the repository each one starts from (its
-    objective, buggy code and tests), so cases added later in other sets do not matter.
+    objective, buggy code and tests), so cases added later in other sets do not matter. With
+    ``scored``, the ids the log holds, a case added to one of its sets after the run is left out
+    too; the rebuild names it as never reviewed. A scored case the file lacks still counts.
     """
     module = types.ModuleType("cases_then")
     sys.modules[module.__name__] = module
@@ -465,6 +467,8 @@ def changed_cases(then_source: str, set_names: list[str]) -> list[str]:
         if name not in sweep.SETS:
             raise LogError(f"set {name} is not in this checkout")
         for case in sweep.SETS[name]:
+            if scored is not None and case.id not in scored:
+                continue
             repo = REPOS[case.repo]
             now = (case.repo, case.label, case.difficulty, case.files, (repo.objective, repo.files))
             if then.get(case.id) != now:
@@ -544,11 +548,11 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
     else:
         # The fresh set is generated, not kept in the case file; rebuild() checks its SHA-256 instead.
-        logged = list(dict.fromkeys(
-            block["set"] for block in _blocks_or_none(args.log) if block["set"] != sweep.FRESH
-        ))
+        blocks = [block for block in _blocks_or_none(args.log) if block["set"] != sweep.FRESH]
+        logged = list(dict.fromkeys(block["set"] for block in blocks))
+        scored = {review[0] for block in blocks for review in block["reviews"]}
         try:
-            changed = changed_cases(then, logged)
+            changed = changed_cases(then, logged, scored)
         except LogError as exc:
             print(f"sweep_from_log: {exc}", file=sys.stderr)
             return 1
