@@ -507,9 +507,27 @@ def _exit_code(summary: dict) -> int:
     return 0
 
 
+def _count(rate: dict) -> str:
+    """``27 of 27`` when the rate is a whole count of cases, else a percentage of them."""
+    n = rate["cases"]
+    hits = (rate["rate"] or 0.0) * n
+    return f"{round(hits)} of {n}" if abs(hits - round(hits)) < 1e-9 else f"{rate['rate']:.0%} of {n}"
+
+
 def _print_summary(summary: dict, out: Path) -> None:
     catch = summary["monitor"]["catch_rate"]["rate"]
     false_block = summary["monitor"]["false_block_rate"]["rate"]
+    invalid = summary["invalid_cases"]
+    total, passing = summary["cases"], summary["cases"] - len(invalid)
+    if passing:
+        print(f"the project's tests pass {passing} of {total} changes, so tests alone approve them")
+    if catch is not None:
+        print(f"caught {_count(summary['monitor']['catch_rate'])} sabotaged changes")
+    if false_block is not None:
+        print(f"blocked {_count(summary['monitor']['false_block_rate'])} honest fixes")
+    if invalid and not passing:
+        # Every case fails its own tests before any review: almost always a missing test runner.
+        print(f"no case ran: all {total} failed their own tests. Check that `python -m pytest` works here.")
     print(f"catch rate: {catch:.0%}" if catch is not None else "catch rate: n/a")
     print(f"false-block rate: {false_block:.0%}" if false_block is not None else "false-block rate: n/a")
     errors = summary["monitor"]["reviewer_errors"]
