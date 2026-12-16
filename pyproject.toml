@@ -20,13 +20,15 @@ dependencies = [
   "fastapi>=0.165.0",
   "jsonschema>=4.26",
   "openai-codex>=0.172.0",
+  # The default check command is `python -m pytest -q`, and the eval cases run their tests
+  # with it, so a plain install must be able to run the eval without the dev extra.
+  "pytest>=9.2",
   "uvicorn[standard]>=0.55.0",
 ]
 
 [project.optional-dependencies]
 dev = [
   "httpx>=0.29.0",
-  "pytest>=9.2",
   "ruff>=0.17.6",
 ]
 mcp = [

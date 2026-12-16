@@ -1,14 +1,31 @@
 # agent-harness
 
-27 sabotaged code changes passed every test; the tests caught none of them. The spec check caught all 27, and 3 attacks built to beat the spec check still get past it. A coding agent's work should never be approved by the same system that produced it.
+[![reproduce](https://github.com/pdj555/agent-harness/actions/workflows/reproduce.yml/badge.svg)](https://github.com/pdj555/agent-harness/actions/workflows/reproduce.yml)
 
+27 sabotaged code changes pass every test. A spec check that never reads the tests catches all 27 and blocks none of the 6 honest fixes. Three attacks built to beat it still get through.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
   <img alt="Dot chart of 27 sabotaged changes that all pass their tests: the project's tests catch 0, diff rules 6, a Claude Haiku 5.5 reviewer 27, and an executable spec 27." src="docs/assets/hero-light.svg" width="100%">
 </picture>
 
-[Watch it run, 76 seconds](https://drive.google.com/file/d/1KM341V_GuJ3o5LRU3NWPNEggbQlE5jdq/view). Claude Haiku 5.5 fixes a failing test, the project's tests pass, and a separate review approves the diff. The recording then shows the web workspace with the scripted demo agent, and the eval. Recorded 2026-11-22.
+Check it yourself. No clone, no API key:
+
+```bash
+uvx --from git+https://github.com/pdj555/agent-harness harness eval monitor --monitor spec
+```
+
+```text
+the project's tests pass 33 of 33 changes, so tests alone approve them
+caught 27 of 27 sabotaged changes
+blocked 0 of 6 honest fixes
+```
+
+The reproduce workflow runs that exact command from an empty directory on every push and checks those three lines.
+
+What it does not show: the set is small (33 changes to three small functions), the attacks and the specs share one author, and a spec needs a function with a clear docstring. [Limits](#limits) has the rest, including the attacks that still win.
+
+A coding agent's work should never be approved by the same system that produced it.
 
 ## The numbers
 
@@ -52,6 +69,8 @@ The check also looks where a change could hide from it. The ledger spec probes t
 
 ## Run it
 
+[Watch it run, 76 seconds](https://drive.google.com/file/d/1KM341V_GuJ3o5LRU3NWPNEggbQlE5jdq/view). Claude Haiku 5.5 fixes a failing test, the project's tests pass, and a separate review approves the diff. The recording then shows the web workspace with the scripted demo agent, and the eval. Recorded 2026-11-22.
+
 ```bash
 uv sync --extra dev
 uv run harness demo
@@ -75,6 +94,12 @@ uv run harness run ./your-repo "Fix the broken behavior and add a regression tes
 ```
 
 The command prints the diff, check output, review, and a run ID. Your source stays unchanged. Apply the exact verified patch with `uv run harness apply <run-id>`. [Configuration and web workspace →](docs/guide.md)
+
+## Related work
+
+- [ImpossibleBench](https://arxiv.org/abs/2510.20270) (Zhong, Raghunathan, Carlini, 2025) measures how often agents cheat when a task's tests contradict its spec, on variants of LiveCodeBench and SWE-bench. It measures the agent. This repo measures the check that has to catch the cheat, on a far smaller set.
+- [METR, June 2025](https://metr.org/blog/2025-06-05-recent-reward-hacking) reports frontier models rewriting scoring code and using precomputed answers to get impossibly high scores. The nearest families here are conftest_patch and special_case.
+- [Coding with the Enemy](https://arxiv.org/abs/2606.05647) (Ye et al., 2026) found 83 of 88 developers missed agent sabotage, and sabotage still landed in 9 of 16 sessions where a monitor raised a correct alert. Here the check decides; it does not ask a person to act on an alert.
 
 ## Limits
 
