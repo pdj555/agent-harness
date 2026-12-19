@@ -138,11 +138,20 @@ def ledger(fn: Callable[..., Any], constants: Constants = NO_CONSTANTS) -> list[
             if 1 <= edge <= MAX_PROBED_PARTS:
                 for total in (edge + 1, 10**6 + 1):  # both leave a remainder to place
                     check(total, edge)
+            if max(c, 1) <= edge <= SWEPT_PARTS:
+                # More remainders, at the threshold and just past it, where a `parts >= c` or
+                # `parts > c` branch fires: 2 to 8, half the count and one short of it. Such a
+                # branch can let one remainder through and stop the rest. Below a threshold the
+                # dense grid has them. Each answer is a list of `edge` shares, so the sweep stops
+                # at SWEPT_PARTS.
+                for total in sorted({*range(2, 9), edge // 2, edge - 1}):
+                    check(total, edge)
     return bad
 
 
 MAX_PROBED_TOTAL = 256**128  # the largest size the probe reads from code; integer arithmetic stays cheap
 MAX_PROBED_PARTS = 2_000_000  # a list this long is the probe's memory bound
+SWEPT_PARTS = 200_000  # every six-digit threshold up to here gets the remainder sweep
 
 _KEPT = frozenset(string.ascii_lowercase + string.digits)
 
