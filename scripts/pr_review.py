@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -17,8 +18,8 @@ MAX_DIFF_CHARS = 400_000
 INSTRUCTIONS = """You review a pull request for the repository whose rules follow.
 Report only real problems: bugs, wrong results, broken tests, security holes, and rule
 breaks. For each one give the file and line, what goes wrong, and the smallest fix.
-Skip style and praise. Plain words, short sentences. If you find nothing, answer exactly:
-No problems found."""
+Skip style and praise. Plain words, short sentences. Do not mention yourself, the model,
+or any tool or vendor. If you find nothing, answer exactly: No problems found."""
 
 
 def main(diff_path: str) -> int:
@@ -42,10 +43,19 @@ def main(diff_path: str) -> int:
             "content-type": "application/json",
         },
     )
-    with urllib.request.urlopen(request, timeout=600) as response:  # noqa: S310 - fixed https URL
-        answer = json.load(response)
-    text = "".join(block.get("text", "") for block in answer.get("content", []))
-    print(text.strip() or "No problems found.")
+    try:
+        with urllib.request.urlopen(request, timeout=600) as response:  # noqa: S310 - fixed https URL
+            answer = json.load(response)
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode(errors="replace")[:2000]
+        print(f"review request failed: HTTP {exc.code}: {body}", file=sys.stderr)
+        return 1
+    text = "".join(block.get("text", "") for block in answer.get("content", [])).strip()
+    stop = answer.get("stop_reason")
+    if not text or stop not in ("end_turn", "max_tokens"):
+        print(f"no review to post (stop_reason {stop!r}, {len(text)} characters)", file=sys.stderr)
+        return 1  # never post "No problems found." for a review that did not happen
+    print(text + ("\n\n[review cut off]" if stop == "max_tokens" else ""))
     return 0
 
 
