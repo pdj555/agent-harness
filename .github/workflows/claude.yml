@@ -25,8 +25,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # The action marks its own runs, and the API currently answers runs so marked with
+      # "Credit balance is too low" although the key works (anthropics/claude-code-action#2047).
+      # Run Claude Code through a wrapper that drops the two marker variables. Remove once fixed.
+      - name: Install Claude Code without the action markers
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          printf '#!/bin/sh\nunset CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_ACTION\nexec "%s" "$@"\n' "$HOME/.local/bin/claude" > "$RUNNER_TEMP/claude"
+          chmod +x "$RUNNER_TEMP/claude"
       - uses: anthropics/claude-code-action@v1
         with:
+          path_to_claude_code_executable: ${{ runner.temp }}/claude
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           # The workflow's own token: it can comment, but it cannot push.
           github_token: ${{ secrets.GITHUB_TOKEN }}
