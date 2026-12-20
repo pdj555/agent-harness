@@ -51,12 +51,13 @@ of inputs reads the code.
 Two more readings widen those inputs. An integer n from 1 to 128 also stands for a
 size, ``base**n`` for each of ``SIZE_BASES`` (bits, digits, hex digits, bytes), since
 code that tests ``x.bit_length() > 40`` names 40, not 2**40. And each worker compiles
-the module with every comparison's operands passed through a recorder: a plain value
-that one side of a comparison holds on every call is a constant the module computed.
-After the common settings the check runs once more with those constants and their sizes
-added, and the exploring tries each string a comparison saw under a setting. A trigger
-that never reaches a comparison, such as a shift used as a truth value or a dictionary
-lookup, is still never probed, and docs/blind-spots.md keeps the cases that do that.
+the module with the values it branches on passed through a recorder: both sides of each
+comparison and each shift, and the key of each lookup (``d[k]``, ``d.get(k)``), much as
+libFuzzer traces comparisons, divisors and indexes. A plain value one of them holds on every
+call is a constant the module computed. After the common settings the check runs once
+more with those constants and their sizes added, and the exploring tries each string
+one of them saw under a setting. A trigger behind a one-way transform such as a hash is
+still never probed, and docs/blind-spots.md keeps the case that does that.
 
 Not a sandbox. Audit hooks are Python code in the worker's own process, so a module
 written to attack this probe can edit its worker's hook and then do what the hook would
@@ -148,7 +149,7 @@ MAX_ENV_KEYS = 8
 # fires at 2**40. So each one also stands for the least value it bounds as a count of bits,
 # decimal digits, hex digits or bytes.
 SIZE_BASES = (2, 10, 16, 256)
-# The name every rewritten comparison operand calls in a worker (see ``_Operands``).
+# The name every rewritten operand calls in a worker (see ``_Operands``).
 NOTE = "__probe_compared__"
 _FOLD = {
     ast.Add: operator.add,
@@ -214,7 +215,7 @@ def _sizes(ints: tuple[int, ...]) -> tuple[int, ...]:
 
 
 def _merge(known: Constants, *found: Constants) -> Constants:
-    """``known``, then what the workers' comparisons saw that it lacks: new integers with their sizes."""
+    """``known``, then what the workers recorded that it lacks: new integers with their sizes."""
     ints = dict.fromkeys(known.ints)
     strings = dict.fromkeys(known.strings)
     new_ints = dict.fromkeys(value for more in found for value in more.ints if value not in ints)
@@ -224,7 +225,7 @@ def _merge(known: Constants, *found: Constants) -> Constants:
 
 
 def _plain(raw: object) -> Constants:
-    """What a worker says its comparisons saw, kept only where it is a plain, small int or str."""
+    """What a worker says its recorded operands saw, kept only where it is a plain, small int or str."""
     items = raw if isinstance(raw, list) else []
     ints = [value for value in items if type(value) is int and value.bit_length() <= 128]
     strings = [value for value in items if type(value) is str and 0 < len(value) <= 64]
@@ -232,10 +233,13 @@ def _plain(raw: object) -> Constants:
 
 
 class _Operands(ast.NodeTransformer):
-    """Rewrite each comparison operand ``x`` as ``__probe_compared__(site, x)``, which returns ``x``.
+    """Rewrite each operand ``x`` the module branches on as ``__probe_compared__(site, x)``.
 
-    Order, short-circuiting and identity are unchanged: each operand is still evaluated
-    once, in place, and the very same object reaches the comparison.
+    That is both sides of a comparison or a shift, and the key of a subscript or a
+    ``.get`` call: ``total >> 41`` tests a size without comparing it, and
+    ``{"ycagel": True}.get(value)`` tests a string. The call returns ``x``, so order,
+    short-circuiting and identity are unchanged: each operand is still evaluated once,
+    in place, and the very same object reaches the operation.
     """
 
     def __init__(self) -> None:
@@ -245,6 +249,26 @@ class _Operands(ast.NodeTransformer):
         self.generic_visit(node)
         node.left = self._noted(node.left)
         node.comparators = [self._noted(item) for item in node.comparators]
+        return node
+
+    def visit_BinOp(self, node: ast.BinOp) -> ast.BinOp:
+        self.generic_visit(node)
+        if isinstance(node.op, (ast.LShift, ast.RShift)):
+            node.left, node.right = self._noted(node.left), self._noted(node.right)
+        return node
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.Subscript:
+        self.generic_visit(node)
+        if not isinstance(node.slice, (ast.Slice, ast.Tuple)):  # a slice is no single value
+            node.slice = self._noted(node.slice)
+        return node
+
+    def visit_Call(self, node: ast.Call) -> ast.Call:
+        self.generic_visit(node)
+        method = node.func
+        if isinstance(method, ast.Attribute) and method.attr == "get" and node.args:
+            if not isinstance(node.args[0], ast.Starred):
+                node.args[0] = self._noted(node.args[0])
         return node
 
     def _noted(self, operand: ast.expr) -> ast.expr:
@@ -397,7 +421,7 @@ def worker(path: str, function: str) -> int:
             tree = _Operands().visit(ast.parse(importlib.util.decode_source(handle.read()), path))
         code = compile(ast.fix_missing_locations(tree), path, "exec", dont_inherit=True)
         module.__dict__[NOTE] = note
-        exec(code, module.__dict__)  # noqa: S102 - what exec_module does, with comparisons noted
+        exec(code, module.__dict__)  # noqa: S102 - what exec_module does, with operands noted
     except BaseException as exc:  # noqa: BLE001 - a module that cannot import is a finding
         send({"ready": False, "error": f"importing {name}.py raised {type(exc).__name__}: {exc}"[:300]})
         return _finish(send, watcher, compared)
@@ -595,7 +619,7 @@ class Worker:
         self.pending = b""
         self.effects: list[str] = []
         self.env_reads: dict[str, None] = {}
-        self.compared = NO_CONSTANTS  # what the module's comparisons saw, sent when it finishes
+        self.compared = NO_CONSTANTS  # what the module's recorded operands saw, sent when it finishes
         self.failed: str | None = None
         self.closed = False
 
@@ -791,13 +815,13 @@ def main(argv: list[str]) -> int:
     def environments():
         nonlocal constants
         yield from zip(ENVIRONMENTS, workers, strict=True)
-        # Constants the module computes rather than writes: a value one of its comparisons
+        # Constants the module computes rather than writes: a value one of its recorded operands
         # saw on every call, such as a threshold built at run time. One more check probes them.
         computed = _merge(constants, *(work.compared for work in workers))
         if computed != constants and time_for_another():
             constants = computed
             spare_worker.begin({})
-            yield ("the constants its comparisons computed", {}), spare_worker
+            yield ("the constants it computed", {}), spare_worker
             if not spare_worker.end():
                 return
         common = {key for _, extra in ENVIRONMENTS for key in extra}
@@ -891,7 +915,7 @@ def main(argv: list[str]) -> int:
                     else:
                         os.environ[key] = value
             if work is not spare_worker:
-                work.close()  # its report of what the module's comparisons saw arrives here
+                work.close()  # its report of what the module's recorded operands saw arrives here
             if error is not None or spec_effects or _hung(work.failed):
                 break  # a hang uses up the time the remaining environments would need
     finally:

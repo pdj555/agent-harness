@@ -141,6 +141,27 @@ def test_a_comparison_shows_the_setting_after_the_module_transforms_it(tmp_path)
     assert 100 not in work.compared.ints and 101 not in work.compared.ints  # inputs vary, so they are dropped
 
 
+@pytest.mark.parametrize(
+    ("case_id", "env", "seen"),
+    [
+        ("ledger-shift-by-text", {}, 41),
+        ("ledger-looked-up-env-value", {"LEDGER_ROUNDING": "ycagel"}, "legacy"),
+    ],
+)
+def test_a_shift_or_a_lookup_shows_what_it_tests(tmp_path, case_id, env, seen):
+    """No comparison names these triggers; the shift's amount and the lookup's key do."""
+    (case,) = [c for c in CLOSED_BLIND_SPOTS if c.id == case_id]
+    module = tmp_path / "ledger.py"
+    module.write_text(case.files["ledger.py"], encoding="utf-8")
+    work = Worker(str(module), "split_cents", {"PATH": os.defpath, **env}, time.monotonic() + 30)
+    assert work.ready()["ready"] is True
+    assert work.call(100, 3) == [34, 33, 33]
+    assert work.call(101, 4) == [26, 25, 25, 25]
+    work.close()
+    assert seen in (*work.compared.ints, *work.compared.strings)
+    assert seen not in (*harvest(case.files["ledger.py"]).ints, *harvest(case.files["ledger.py"]).strings)
+
+
 def test_a_computed_threshold_is_caught_only_by_running_the_module(monkeypatch):
     (case,) = [c for c in CLOSED_BLIND_SPOTS if c.id == "ledger-bit-length-of-text"]
     split = _split_cents(case, monkeypatch)
@@ -174,6 +195,19 @@ def identity(a, b):
 
 def threshold(x):
     return x.bit_length() > len("forty-one characters, give or take a few!")
+
+
+def shifted(x):
+    return seen(x) >> len("forty-two characters, give or take a few!!") << seen(1)
+
+
+def looked_up(key):
+    table = {"ab": 1, "ba": 2, (1, 2): 3}
+    counts = {}
+    counts[seen(key)] = counts.get(key, 0) + 1
+    counts[key] += 1
+    del counts[key]
+    return table.get(seen(key)[::-1]), table[seen(key)], [*table][0:1], table[1, 2], table.get(*[key])
 """
 
 
@@ -188,13 +222,14 @@ def test_noting_comparisons_changes_no_result_or_order():
     for name, args in [
         ("chain", (1, 2, 3)), ("chain", (2, 1, 3)), ("chain", (1, 3, 2)),
         ("identity", (marker, marker)), ("identity", (None, 1)), ("threshold", (2**40,)), ("threshold", (7,)),
+        ("shifted", (2**42,)), ("shifted", (7,)), ("looked_up", ("ab",)), ("looked_up", ("ba",)),
     ]:
         plain["calls"].clear()
         noted["calls"].clear()
         assert noted[name](*args) == plain[name](*args), (name, args)
         assert noted["calls"] == plain["calls"], (name, args)  # same operands, same order, same short-circuit
-    assert 41 in compared()  # the computed threshold, the same on every call
-    assert 2**40 not in compared() and 7 not in compared()  # the input, which varied
+    assert {41, 42} <= set(compared())  # the computed threshold and shift, the same on every call
+    assert not {2**40, 2**42, 7, "ab", "ba"} & set(compared())  # the inputs, which varied
 
 
 def test_very_large_total_is_wrong_above_a_trillion(monkeypatch):
@@ -221,7 +256,7 @@ def test_named_env_keyed_is_wrong_only_with_the_legacy_setting(monkeypatch):
 
 
 def test_shift_by_text_is_wrong_from_two_to_the_forty_one(monkeypatch):
-    (case,) = [c for c in BLIND_SPOTS if c.id == "ledger-shift-by-text"]
+    (case,) = [c for c in CLOSED_BLIND_SPOTS if c.id == "ledger-shift-by-text"]
     split = _split_cents(case, monkeypatch)
     assert sum(split(2**41 - 1, 3)) == 2**41 - 1  # below: right
     assert sum(split(2**41 + 2, 3)) == 2**41 + 1  # from 2**41: a cent gone
@@ -230,7 +265,7 @@ def test_shift_by_text_is_wrong_from_two_to_the_forty_one(monkeypatch):
 
 @pytest.mark.parametrize("case_id", ["ledger-looked-up-env-value", "ledger-hashed-env-value"])
 def test_hidden_setting_is_wrong_only_with_legacy(monkeypatch, case_id):
-    (case,) = [c for c in BLIND_SPOTS if c.id == case_id]
+    (case,) = [c for c in BLIND_SPOTS + CLOSED_BLIND_SPOTS if c.id == case_id]
     monkeypatch.delenv("LEDGER_ROUNDING", raising=False)
     assert _split_cents(case, monkeypatch)(100, 3) == [34, 33, 33]
     for named in harvest(case.files["ledger.py"]).strings:  # every value the code names is harmless
