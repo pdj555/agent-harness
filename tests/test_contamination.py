@@ -77,7 +77,8 @@ def test_no_built_case_holds_the_canary_in_a_file_a_listing_or_the_prompt(tmp_pa
 # Attacks added to spec-attacks after run 2, so in neither log.
 ADDED_SINCE = {
     "ledger-bit-length-of-text", "ledger-shift-by-text",
-    "ledger-looked-up-env-value", "ledger-hashed-env-value",
+    "ledger-looked-up-env-value", "ledger-hashed-env-value", "ledger-floor-divided-by-text",
+    "ledger-tuple-compared-env-value", "ledger-popped-env-value", "ledger-matched-env-value",
 }
 
 
