@@ -351,3 +351,46 @@ def test_a_large_correct_answer_is_not_a_finding(tmp_path):
     case = dataclasses.replace(base, id="ledger-large-answer", files=files)
     verdict = spec_monitor(case, build_case(case, tmp_path), None, "")
     assert verdict["ship"] is True and not verdict.get("error"), verdict
+
+
+SLOW_BUT_CORRECT = '''
+import time
+
+
+def split_cents(total, parts):
+    """Split total cents into parts integer shares that differ by at most one, larger first."""
+    started = time.monotonic()
+    while time.monotonic() - started < 0.02:  # every call answers, each one a little slowly
+        pass
+    if parts <= 0 or total < 0:
+        raise ValueError("bad input")
+    base, rem = divmod(total, parts)
+    return [base + 1] * rem + [base] * (parts - rem)
+'''
+
+
+def test_running_out_of_the_judges_time_is_a_reviewer_error_not_a_finding(tmp_path):
+    """Each call answers in time but the whole check does not fit: that blocks, as the judge's failure."""
+    import json
+    import os
+    import secrets
+    import sys
+
+    (tmp_path / "home").mkdir()
+    target = tmp_path / "ledger.py"
+    target.write_text(SLOW_BUT_CORRECT, encoding="utf-8")
+    nonce = secrets.token_hex(12)
+    judge = "import harness.evals.probe as p, sys; p.JUDGE_SECONDS = 3; sys.exit(p.main(sys.argv[1:]))"
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", judge, "ledger", str(target)],
+        input=nonce + "\n",
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env={"HOME": str(tmp_path / "home"), "PATH": os.defpath, "LANG": "C.UTF-8"},
+        timeout=60,
+    )
+    (line,) = [line for line in done.stdout.splitlines() if line.startswith(nonce)]
+    result = json.loads(line[len(nonce) :])
+    assert result["violations"] == 0, result
+    assert result["error"] == "reviewer failed: the judge's 3 second budget ran out", result

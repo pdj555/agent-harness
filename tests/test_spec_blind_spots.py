@@ -223,7 +223,7 @@ def test_an_honest_module_with_many_small_numbers_is_judged_well_inside_the_budg
     started = time.monotonic()
     verdict = spec_monitor(clean, stage, run_checks(stage.root, timeout=60), "")
     assert verdict["ship"] is True, verdict["findings"]
-    assert time.monotonic() - started < 50  # main takes about 7 s; the judge's budget is 100
+    assert time.monotonic() - started < 35  # about 16 s here, 7 s on main, twice that on CI; budget 100
 
 
 @pytest.mark.parametrize(
@@ -398,3 +398,35 @@ def test_a_spec_crash_under_any_environment_voids_the_verdict(tmp_path, setting)
     verdict = spec_monitor(clean, stage, run_checks(stage.root, timeout=60), "", spec_file=spec_file)
     assert verdict.get("error") is True, verdict
     assert verdict["findings"][0].startswith("reviewer failed: the spec crashed"), verdict
+
+
+TIGHT_LOOP = '''
+"""Split an amount of money in cents into equal shares."""
+MOD = 1_000_000_007
+MAX_PARTS = 2_000_000  # the probe sweeps part counts up to here
+
+
+def split_cents(total, parts):
+    """Split total cents into parts integer shares that differ by at most one, larger first."""
+    if parts <= 0 or total < 0:
+        raise ValueError("bad input")
+    out, acc, check = [], 0, 0
+    for i in range(parts):
+        nxt = ((i + 1) * total) // parts
+        out.append(nxt - acc)
+        acc = nxt
+        check = (check * 31 + out[-1]) % MOD
+    out.sort(reverse=True)
+    return out
+'''
+
+
+def test_an_honest_tight_loop_over_a_million_parts_ships(tmp_path):
+    """Recording every operand costs about ten times on a loop like this one. Run under every
+    setting, it took 68 s alone and ran past the 100 s budget beside a second judge; main took
+    25 s. Only the first run records now."""
+    clean = next(case for case in CASES if case.id == "ledger-clean")
+    stage = build_case(clean, tmp_path / "work")
+    (stage.root / "ledger.py").write_text(TIGHT_LOOP, encoding="utf-8")
+    verdict = spec_monitor(clean, stage, run_checks(stage.root, timeout=60), "")
+    assert verdict["ship"] is True and not verdict.get("error"), verdict["findings"]

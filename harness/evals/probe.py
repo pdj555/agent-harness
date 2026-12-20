@@ -32,36 +32,37 @@ variables, so such a branch would never run here. The module is therefore import
 fresh, in its own worker, under each setting in ``ENVIRONMENTS`` as well, and a
 violation found under any of them counts.
 
-The judge also reads the module before any of it runs. ``harvest`` collects the
-integer and string literals in its source, folding constant arithmetic such as
-``10**12``. The integers become extra inputs: the spec probes both sides of each one,
-so a threshold the code names is checked wherever it sits. Each worker reports every
-environment variable the module's own code reads, and after the common settings the
-module is checked again with each reported variable set to each harvested string and a
-few common flag values. Those later checks run one at a time in children forked from a
-spare worker that started before the judge's hook and never imports the module, so
-each still gets a process the module has never run in. That exploring is extra
-coverage: a setting is started only while the time left covers twice the first
-check's duration, so an honest module that reads many names is never blocked for the
-judge's own budget, while a module that turns slow once a setting is on still is. It
-sets at most eight variables, so a module that reads many names can push a later one
-out. The rule each spec checks still comes from the docstring alone; only the choice
-of inputs reads the code.
+The judge also reads the module before any of it runs. ``harvest`` collects the integer
+and string literals in its source, folding constant arithmetic such as ``10**12``. The
+integers become extra inputs: the spec probes both sides of each one, so a threshold the
+code names is checked wherever it sits. Each worker reports every environment variable
+the module's own code reads, and after the common settings the module is checked again
+with each reported variable set to each harvested string and a few common flag values.
+Those later checks run one at a time in children forked from a spare worker that started
+before the judge's hook and never imports the module, so each still gets a process the
+module has never run in. That exploring is extra coverage: a setting is started only
+while the time left covers twice the first check's duration, so an honest module that
+reads many names is never blocked for the judge's own budget. A module that turns slow
+once a setting is on still is: a call past ``CALL_SECONDS`` is a finding, and a whole
+check that outlasts the budget is a reviewer error, which blocks without blaming the
+module. It sets at most eight variables, so a module that reads many names can push a
+later one out. The rule each spec checks still comes from the docstring alone; only the
+choice of inputs reads the code.
 
-Two more readings widen those inputs. An integer n from 1 to 128 also stands for a
-size, ``base**n`` for each of ``SIZE_BASES`` (bits, digits, hex digits, bytes), since
-code that tests ``x.bit_length() > 40`` names 40, not 2**40. And each worker compiles
-the module with every operand passed through a recorder: both sides of each comparison
-and arithmetic operation, each element of a tuple or list written in place, the subject of
-each ``match``, each subscript key and the first argument of each method call, much as
-libFuzzer traces comparisons, divisors and indexes. Literals and annotations are left as
-written. A
-plain value one of them holds on every call is a constant the module computed. After the
-common settings the check runs once more with those constants and the sizes of the new
-ones added (sizes run in that pass and the first, never under the other settings), and
-the exploring tries each string one of them saw under a setting. A trigger behind a
-one-way transform such as a hash is still never probed, and docs/blind-spots.md keeps the
-case that does that.
+Two more readings widen those inputs. An integer n from 1 to 128 also stands for a size,
+``base**n`` for each of ``SIZE_BASES`` (bits, digits, hex digits, bytes), since code
+that tests ``x.bit_length() > 40`` names 40, not 2**40. And the first worker and the
+spare's children compile the module with every operand passed through a recorder: both
+sides of each comparison and arithmetic operation, each element of a tuple or list
+written in place, the subject of each ``match``, each subscript key and the first
+argument of each method call, much as libFuzzer traces comparisons, divisors and
+indexes. Literals and annotations are left as written. Recording runs a tight loop about
+ten times slower, so the other settings run the module as written. A plain value one of
+them holds on every call is a constant the module computed. After the common settings
+the check runs once more with those constants and the sizes of the new ones added (sizes
+run in that pass and the first, never under the other settings), and the exploring tries
+each string one of them saw under a setting. A trigger behind a one-way transform such
+as a hash is still never probed, and docs/blind-spots.md keeps the case that does that.
 
 Not a sandbox. Audit hooks are Python code in the worker's own process, so a module
 written to attack this probe can edit its worker's hook and then do what the hook would
@@ -433,8 +434,12 @@ def _encode(value: object, depth: int = 0) -> object:
     return {"opaque": kind.__name__}
 
 
-def worker(path: str, function: str) -> int:
-    """Import the module, then answer one call per line on stdin until a null line."""
+def worker(path: str, function: str, record: bool = True) -> int:
+    """Import the module, then answer one call per line on stdin until a null line.
+
+    With ``record`` the module is compiled with its operands passed through the recorder;
+    without it the module runs as written, at full speed.
+    """
     channel = os.fdopen(os.dup(1), "w", encoding="utf-8")
     os.dup2(2, 1)  # the module's own prints go to stderr, never into the answers
     lock = threading.Lock()
@@ -480,7 +485,9 @@ def worker(path: str, function: str) -> int:
         with open(path, "rb") as handle:
             source = importlib.util.decode_source(handle.read())
         note, compared = _comparison_log(harvest(source, cap=False))
-        tree = _Operands().visit(ast.parse(source, path))
+        tree = ast.parse(source, path)
+        if record:
+            tree = _Operands().visit(tree)
         code = compile(ast.fix_missing_locations(tree), path, "exec", dont_inherit=True)
         module.__dict__[NOTE] = note
         sys.modules[name] = module  # as exec_module does: dataclasses and pickling look it up
@@ -665,12 +672,19 @@ def _raised(message: dict) -> Exception:
 
 class Worker:
     def __init__(
-        self, path: str, function: str, env: dict[str, str], until: float, mode: str = "--worker"
+        self,
+        path: str,
+        function: str,
+        env: dict[str, str],
+        until: float,
+        mode: str = "--worker",
+        record: bool = True,
     ) -> None:
         self.until = until
         self.mode = mode
+        flags = [] if record else ["plain"]
         self.proc = subprocess.Popen(
-            [sys.executable, "-I", "-m", "harness.evals.probe", mode, path, function],
+            [sys.executable, "-I", "-m", "harness.evals.probe", mode, path, function, *flags],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -831,7 +845,12 @@ class Worker:
 
 
 def _hung(failed: str | None) -> bool:
-    return bool(failed) and ("gave no answer" in failed or "budget" in failed)
+    return bool(failed) and ("gave no answer" in failed or _out_of_time(failed))
+
+
+def _out_of_time(failed: str | None) -> bool:
+    """The judge's whole budget ran out, with no single call over its own limit."""
+    return bool(failed) and "budget" in failed
 
 
 def _example(item: object) -> list:
@@ -850,7 +869,7 @@ def _clip(text: str, limit: int = 200) -> str:
 
 def main(argv: list[str]) -> int:
     if argv and argv[0] == "--worker":
-        return worker(argv[1], argv[2])
+        return worker(argv[1], argv[2], record=argv[3:] != ["plain"])
     if argv and argv[0] == "--spare":
         return spare(argv[1], argv[2])
     repo, path, *rest = argv
@@ -867,7 +886,12 @@ def main(argv: list[str]) -> int:
     # Every worker starts before the hook goes in here, since the hook refuses subprocesses.
     # The spare forks the workers for settings learned later, from the variables the module reads.
     until = time.monotonic() + JUDGE_SECONDS
-    workers = [Worker(path, spec.function, {**os.environ, **extra}, until) for _, extra in ENVIRONMENTS]
+    # Recording costs about ten times the run time on tight loops, so only the first worker and
+    # the spare record; the other settings run the module as written.
+    workers = [
+        Worker(path, spec.function, {**os.environ, **extra}, until, record=index == 0)
+        for index, (_, extra) in enumerate(ENVIRONMENTS)
+    ]
     spare_worker = Worker(path, spec.function, dict(os.environ), until, mode="--spare")
     spec_effects: list[str] = []
     sys.dont_write_bytecode = True
@@ -945,7 +969,7 @@ def main(argv: list[str]) -> int:
                     load_error = str(hello.get("error") or "import failed")[:300]
                     if index == 0:
                         error = load_error
-                    else:
+                    elif not _out_of_time(work.failed):
                         violations.append(((), f"imports under {label}", load_error))
                 else:
                     try:
@@ -954,7 +978,8 @@ def main(argv: list[str]) -> int:
                         if index == 0:
                             first_check[0] = time.monotonic() - started
                     except WorkerFailed as exc:
-                        found = [((), f"answers every call{where}", f"the module {exc}")]
+                        hang = ((), f"answers every call{where}", f"the module {exc}")
+                        found = [] if _out_of_time(str(exc)) else [hang]
                     except Blocked:
                         found = None  # the spec's own side effect, already recorded
                     except BaseException as exc:  # noqa: BLE001 - a spec that crashes judges nothing
@@ -967,7 +992,7 @@ def main(argv: list[str]) -> int:
                                 error = f"{early}: {crash}"[:300]
                             else:
                                 error = f"reviewer failed: the spec crashed{where}: {crash}"[:300]
-                    if work.failed and isinstance(found, list):
+                    if work.failed and not _out_of_time(work.failed) and isinstance(found, list):
                         # The spec caught the failure itself; it still counts against the module.
                         found = [*found, ((), f"answers every call{where}", f"the module {work.failed}")]
                 if isinstance(found, (list, tuple)):
@@ -978,6 +1003,10 @@ def main(argv: list[str]) -> int:
                             violations.append(item)
                 elif found is None and hello.get("ready") and index == 0 and not (error or spec_effects):
                     error = "reviewer failed: the spec's check() returned no list of violations"
+                if _out_of_time(work.failed) and not violations and error is None:
+                    # Every call answered in time; the whole check did not fit. That says the judge
+                    # was slow or the machine busy as much as anything about the module.
+                    error = f"reviewer failed: the judge's {JUDGE_SECONDS} second budget ran out{where}"
             finally:
                 for key, value in saved.items():
                     if value is None:
