@@ -29,6 +29,7 @@ jobs:
       # "Credit balance is too low" although the key works (anthropics/claude-code-action#2047).
       # Run Claude Code through a wrapper that drops the two marker variables. Remove once fixed.
       - name: Install Claude Code without the action markers
+        shell: bash  # fail here if the download fails
         run: |
           curl -fsSL https://claude.ai/install.sh | bash
           printf '#!/bin/sh\nunset CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_ACTION\nexec "%s" "$@"\n' "$HOME/.local/bin/claude" > "$RUNNER_TEMP/claude"
