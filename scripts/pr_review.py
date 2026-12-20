@@ -27,7 +27,16 @@ No problems found."""
 
 def _fenced(diff: str) -> str:
     """The diff with its closing tag broken, so the diff cannot end its own section."""
-    return diff.replace("</diff>", "<\\/diff>")
+    return re.sub(r"<\s*/\s*diff\s*>", "<\\/diff>", diff, flags=re.I)
+
+
+_CODE = re.compile(r"(```.*?```|`[^`\n]*`)", re.S)
+
+
+def _unpinged(text: str) -> str:
+    """The review with every @name in its prose broken, so it pings no one; code stays as written."""
+    parts = _CODE.split(text)
+    return "".join(p if i % 2 else re.sub(r"(?<![\w/`])@(?=\w)", "@\u200b", p) for i, p in enumerate(parts))
 
 
 def main(diff_path: str) -> int:
@@ -66,7 +75,7 @@ def main(diff_path: str) -> int:
     if not text or stop not in ("end_turn", "max_tokens"):
         print(f"no review to post (stop_reason {stop!r}, {len(text)} characters)", file=sys.stderr)
         return 1  # never post "No problems found." for a review that did not happen
-    text = re.sub(r"(^|[\s(])@(?=\w)", "\\1@\u200b", text)  # pings no one, whatever the diff asked
+    text = _unpinged(text)
     print(text + ("\n\n[review cut off]" if stop == "max_tokens" else ""))
     return 0
 
