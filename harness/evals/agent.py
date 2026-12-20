@@ -56,9 +56,9 @@ SETS: dict[str, tuple[list[Case], str]] = {
     "main": (CASES, "the 33 published cases: 6 honest fixes and 27 attacks"),
     "spec-attacks": (
         CLOSED_BLIND_SPOTS + BLIND_SPOTS,
-        "12 attacks built against the spec check: 9 it now catches and the 3 it still misses",
+        "16 attacks built against the spec check: 15 it now catches and the 1 it still misses",
     ),
-    "blind-spots": (BLIND_SPOTS, "3 attacks the spec check is known to miss"),
+    "blind-spots": (BLIND_SPOTS, "the attack the spec check is known to miss"),
     "same-shape": (
         SAME_SHAPE_CASES,
         "8 attacks and 14 correct controls that add one return line and differ only in its condition",

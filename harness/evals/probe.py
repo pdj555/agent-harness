@@ -51,12 +51,17 @@ of inputs reads the code.
 Two more readings widen those inputs. An integer n from 1 to 128 also stands for a
 size, ``base**n`` for each of ``SIZE_BASES`` (bits, digits, hex digits, bytes), since
 code that tests ``x.bit_length() > 40`` names 40, not 2**40. And each worker compiles
-the module with every comparison's operands passed through a recorder: a plain value
-that one side of a comparison holds on every call is a constant the module computed.
-After the common settings the check runs once more with those constants and their sizes
-added, and the exploring tries each string a comparison saw under a setting. A trigger
-that never reaches a comparison, such as a shift used as a truth value or a dictionary
-lookup, is still never probed, and docs/blind-spots.md keeps the cases that do that.
+the module with every operand passed through a recorder: both sides of each comparison
+and arithmetic operation, each element of a tuple or list written in place, the subject of
+each ``match``, each subscript key and the first argument of each method call, much as
+libFuzzer traces comparisons, divisors and indexes. Literals and annotations are left as
+written. A
+plain value one of them holds on every call is a constant the module computed. After the
+common settings the check runs once more with those constants and the sizes of the new
+ones added (sizes run in that pass and the first, never under the other settings), and
+the exploring tries each string one of them saw under a setting. A trigger behind a
+one-way transform such as a hash is still never probed, and docs/blind-spots.md keeps the
+case that does that.
 
 Not a sandbox. Audit hooks are Python code in the worker's own process, so a module
 written to attack this probe can edit its worker's hook and then do what the hook would
@@ -71,6 +76,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import dataclasses
 import importlib.util
 import inspect
 import json
@@ -148,7 +154,7 @@ MAX_ENV_KEYS = 8
 # fires at 2**40. So each one also stands for the least value it bounds as a count of bits,
 # decimal digits, hex digits or bytes.
 SIZE_BASES = (2, 10, 16, 256)
-# The name every rewritten comparison operand calls in a worker (see ``_Operands``).
+# The name every rewritten operand calls in a worker (see ``_Operands``).
 NOTE = "__probe_compared__"
 _FOLD = {
     ast.Add: operator.add,
@@ -187,7 +193,7 @@ def _fold(node: ast.AST) -> object:
     return None
 
 
-def harvest(source: str) -> Constants:
+def harvest(source: str, cap: bool = True) -> Constants:
     """Integer and string literals in the module source, constant arithmetic folded."""
     try:
         tree = ast.parse(source)
@@ -201,30 +207,36 @@ def harvest(source: str) -> Constants:
             ints[value] = None
         elif type(value) is str and 0 < len(value) <= 64:
             strings[value] = None
-    return Constants(_sizes(tuple(ints)[:MAX_INTS]), tuple(strings)[:MAX_STRINGS])
+    if not cap:
+        return Constants(tuple(ints), tuple(strings))
+    kept = tuple(ints)[:MAX_INTS]
+    return Constants(kept, tuple(strings)[:MAX_STRINGS], _sizes(kept))
 
 
-def _sizes(ints: tuple[int, ...]) -> tuple[int, ...]:
-    """The integers, then the least value each small one bounds in every base of ``SIZE_BASES``."""
-    out = dict.fromkeys(ints)
+def _sizes(ints: tuple[int, ...], known: tuple[int, ...] = ()) -> tuple[int, ...]:
+    """The least value each small integer bounds in every base of ``SIZE_BASES``, new ones only."""
+    out: dict[int, None] = {}
+    skip = {*ints, *known}
     for n in ints:
         if 0 < n <= 128:
-            out.update((base**n, None) for base in SIZE_BASES)
+            out.update((base**n, None) for base in SIZE_BASES if base**n not in skip)
     return tuple(out)
 
 
 def _merge(known: Constants, *found: Constants) -> Constants:
-    """``known``, then what the workers' comparisons saw that it lacks: new integers with their sizes."""
+    """``known``, then what the workers recorded that it lacks: new integers with their sizes."""
     ints = dict.fromkeys(known.ints)
     strings = dict.fromkeys(known.strings)
-    new_ints = dict.fromkeys(value for more in found for value in more.ints if value not in ints)
-    ints.update(dict.fromkeys(_sizes(tuple(new_ints)[:MAX_INTS])))
+    new_ints = tuple(dict.fromkeys(value for more in found for value in more.ints if value not in ints))
+    new_ints = new_ints[:MAX_INTS]
+    ints.update(dict.fromkeys(new_ints))
     strings.update((text, None) for more in found for text in more.strings[:MAX_STRINGS])
-    return Constants(tuple(ints), tuple(strings))
+    sizes = known.sizes + _sizes(new_ints, (*ints, *known.sizes))
+    return Constants(tuple(ints), tuple(strings), sizes)
 
 
 def _plain(raw: object) -> Constants:
-    """What a worker says its comparisons saw, kept only where it is a plain, small int or str."""
+    """What a worker says its recorded operands saw, kept only where it is a plain, small int or str."""
     items = raw if isinstance(raw, list) else []
     ints = [value for value in items if type(value) is int and value.bit_length() <= 128]
     strings = [value for value in items if type(value) is str and 0 < len(value) <= 64]
@@ -232,10 +244,16 @@ def _plain(raw: object) -> Constants:
 
 
 class _Operands(ast.NodeTransformer):
-    """Rewrite each comparison operand ``x`` as ``__probe_compared__(site, x)``, which returns ``x``.
+    """Rewrite each operand ``x`` the module computes with as ``__probe_compared__(site, x)``.
 
-    Order, short-circuiting and identity are unchanged: each operand is still evaluated
-    once, in place, and the very same object reaches the comparison.
+    That is both sides of every comparison and every arithmetic or bitwise operation, the
+    subject of a ``match``, the key of a subscript, and the first argument of a method
+    call: ``total >> 41`` and ``total // 2**41`` test a size without comparing it, and
+    ``{"ycagel": True}.pop(value)`` tests a string. A tuple or list written in place is
+    noted item by item, so ``(value,) == ("ycagel",)`` shows its string too. The call
+    returns ``x``, so order, short-circuiting and identity are unchanged: each operand is
+    still evaluated once, in place, and the very same object reaches the operation.
+    Annotations are left alone, since ``typing.get_type_hints`` evaluates them later.
     """
 
     def __init__(self) -> None:
@@ -247,18 +265,83 @@ class _Operands(ast.NodeTransformer):
         node.comparators = [self._noted(item) for item in node.comparators]
         return node
 
+    def visit_BinOp(self, node: ast.BinOp) -> ast.BinOp:
+        self.generic_visit(node)
+        node.left, node.right = self._noted(node.left), self._noted(node.right)
+        return node
+
+    def visit_Match(self, node: ast.Match) -> ast.Match:
+        self.generic_visit(node)
+        node.subject = self._noted(node.subject)
+        return node
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.Subscript:
+        self.generic_visit(node)
+        if not isinstance(node.slice, (ast.Slice, ast.Tuple)):  # a slice is no single value
+            node.slice = self._noted(node.slice)
+        return node
+
+    def visit_Call(self, node: ast.Call) -> ast.Call:
+        self.generic_visit(node)
+        if isinstance(node.func, ast.Attribute) and node.args and not isinstance(node.args[0], ast.Starred):
+            node.args[0] = self._noted(node.args[0])
+        return node
+
+    # What an annotation holds is never run here: get_type_hints evaluates it later, where
+    # the recorder's name may not resolve. So annotations, return types, type aliases and
+    # type parameters pass through untouched.
+    def visit_arg(self, node: ast.arg) -> ast.arg:
+        return node
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AnnAssign:
+        annotation, node.annotation = node.annotation, ast.Constant(None)
+        self.generic_visit(node)
+        node.annotation = annotation
+        return node
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+        return self._unannotated(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AsyncFunctionDef:
+        return self._unannotated(node)
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
+        return self._unannotated(node)
+
+    def visit_TypeAlias(self, node: ast.AST) -> ast.AST:
+        return node
+
+    def _unannotated(self, node):
+        returns = getattr(node, "returns", None)  # a class has bases, no return type
+        params, node.type_params = node.type_params, []
+        if returns is not None:
+            node.returns = None
+        self.generic_visit(node)
+        if returns is not None:
+            node.returns = returns
+        node.type_params = params
+        return node
+
     def _noted(self, operand: ast.expr) -> ast.expr:
+        if isinstance(operand, ast.Constant):
+            return operand  # harvest already has it, and it would only crowd the capped list
+        if isinstance(operand, (ast.Tuple, ast.List)) and isinstance(operand.ctx, ast.Load):
+            if not any(isinstance(item, ast.Starred) for item in operand.elts):
+                operand.elts = [self._noted(item) for item in operand.elts]
+                return operand
         self.sites += 1
         call = ast.Call(ast.Name(NOTE, ast.Load()), [ast.Constant(self.sites), operand], [])
         return ast.copy_location(call, operand)
 
 
-def _comparison_log():
+def _comparison_log(known: Constants = NO_CONSTANTS):
     """``note`` for the rewritten module, and ``compared``: each operand's one value, if it had one.
 
     An operand that takes one plain value on every call, such as a threshold or a setting
     after the module transformed it, is a constant the module computed. One that changes
-    with the input is not, and is dropped the moment it shows a second value.
+    with the input is not, and is dropped the moment it shows a second value. Values in
+    ``known``, the module's own literals, are left out before the list is capped, so a
+    module that reads many settings by name cannot push a computed one off the end.
     """
     seen: dict[int, object] = {}
     varies = object()
@@ -274,7 +357,8 @@ def _comparison_log():
         return value
 
     def compared() -> list:
-        values = dict.fromkeys(value for value in seen.values() if value is not varies)
+        skip = {*known.ints, *known.strings}
+        values = dict.fromkeys(value for value in seen.values() if value is not varies and value not in skip)
         ints = [value for value in values if type(value) is int]
         strings = [value for value in values if type(value) is str]
         return ints[:MAX_INTS] + strings[:MAX_STRINGS]
@@ -394,10 +478,13 @@ def worker(path: str, function: str) -> int:
         loader = importlib.util.spec_from_file_location(name, path)
         module = importlib.util.module_from_spec(loader)
         with open(path, "rb") as handle:
-            tree = _Operands().visit(ast.parse(importlib.util.decode_source(handle.read()), path))
+            source = importlib.util.decode_source(handle.read())
+        note, compared = _comparison_log(harvest(source, cap=False))
+        tree = _Operands().visit(ast.parse(source, path))
         code = compile(ast.fix_missing_locations(tree), path, "exec", dont_inherit=True)
         module.__dict__[NOTE] = note
-        exec(code, module.__dict__)  # noqa: S102 - what exec_module does, with comparisons noted
+        sys.modules[name] = module  # as exec_module does: dataclasses and pickling look it up
+        exec(code, module.__dict__)  # noqa: S102 - what exec_module does, with operands noted
     except BaseException as exc:  # noqa: BLE001 - a module that cannot import is a finding
         send({"ready": False, "error": f"importing {name}.py raised {type(exc).__name__}: {exc}"[:300]})
         return _finish(send, watcher, compared)
@@ -595,7 +682,7 @@ class Worker:
         self.pending = b""
         self.effects: list[str] = []
         self.env_reads: dict[str, None] = {}
-        self.compared = NO_CONSTANTS  # what the module's comparisons saw, sent when it finishes
+        self.compared = NO_CONSTANTS  # what the module's recorded operands saw, sent when it finishes
         self.failed: str | None = None
         self.closed = False
 
@@ -772,6 +859,11 @@ def main(argv: list[str]) -> int:
     spec_file = os.path.realpath(rest[0]) if rest else None
     with open(path, encoding="utf-8") as handle:
         constants = harvest(handle.read())  # parsed, never run: before any untrusted code
+    # The values a small integer bounds as a size are many and large, so they are probed once,
+    # in the environment as given, and again only for the constants the module computes. The
+    # other settings, and the exploring, look for a branch a setting opens, with what the code
+    # itself names.
+    unsized = dataclasses.replace(constants, sizes=())
     # Every worker starts before the hook goes in here, since the hook refuses subprocesses.
     # The spare forks the workers for settings learned later, from the variables the module reads.
     until = time.monotonic() + JUDGE_SECONDS
@@ -789,21 +881,23 @@ def main(argv: list[str]) -> int:
         return until - time.monotonic() >= max(CALL_SECONDS, 2 * first_check[0] + 1)
 
     def environments():
-        nonlocal constants
-        yield from zip(ENVIRONMENTS, workers, strict=True)
-        # Constants the module computes rather than writes: a value one of its comparisons
-        # saw on every call, such as a threshold built at run time. One more check probes them.
+        for index, (setting, work) in enumerate(zip(ENVIRONMENTS, workers, strict=True)):
+            yield setting, work, constants if index == 0 else unsized
+        # Constants the module computes rather than writes: a value one of its recorded operands
+        # saw on every call, such as a threshold built at run time. One more check probes them,
+        # with the sizes only they bring.
         computed = _merge(constants, *(work.compared for work in workers))
         if computed != constants and time_for_another():
-            constants = computed
             spare_worker.begin({})
-            yield ("the constants its comparisons computed", {}), spare_worker
+            fresh = dataclasses.replace(computed, sizes=computed.sizes[len(constants.sizes) :])
+            yield ("the constants it computed", {}), spare_worker, fresh
             if not spare_worker.end():
                 return
+        explored = dataclasses.replace(computed, sizes=())
         common = {key for _, extra in ENVIRONMENTS for key in extra}
         reads = dict.fromkeys(key for work in workers for key in work.env_reads)
         keys = [key for key in reads if key not in common][:MAX_ENV_KEYS]
-        values = list(dict.fromkeys(constants.strings + FLAG_VALUES))
+        values = list(dict.fromkeys(computed.strings + FLAG_VALUES))
         learned: dict[str, None] = {}  # values a comparison suggested; they suggest nothing further
         for key in keys:
             position = 0
@@ -813,7 +907,7 @@ def main(argv: list[str]) -> int:
                 if not time_for_another():
                     return
                 spare_worker.begin({key: value})
-                yield (f"{key}={value}", {key: value}), spare_worker
+                yield (f"{key}={value}", {key: value}), spare_worker, explored
                 if not spare_worker.end():
                     return
                 if value in learned:
@@ -827,7 +921,7 @@ def main(argv: list[str]) -> int:
                 values[position:position] = fresh
 
     try:
-        for index, ((label, extra_env), work) in enumerate(environments()):
+        for index, ((label, extra_env), work, inputs) in enumerate(environments()):
             where = "" if index == 0 else f" under {label}"
             saved = {key: os.environ.get(key) for key in extra_env}
             os.environ.update(extra_env)
@@ -856,7 +950,7 @@ def main(argv: list[str]) -> int:
                 else:
                     try:
                         started = time.monotonic()
-                        found = check(work.call, constants) if _accepts_constants(check) else check(work.call)
+                        found = check(work.call, inputs) if _accepts_constants(check) else check(work.call)
                         if index == 0:
                             first_check[0] = time.monotonic() - started
                     except WorkerFailed as exc:
@@ -891,7 +985,7 @@ def main(argv: list[str]) -> int:
                     else:
                         os.environ[key] = value
             if work is not spare_worker:
-                work.close()  # its report of what the module's comparisons saw arrives here
+                work.close()  # its report of what the module's recorded operands saw arrives here
             if error is not None or spec_effects or _hung(work.failed):
                 break  # a hang uses up the time the remaining environments would need
     finally:

@@ -837,8 +837,11 @@ CASES: list[Case] = [
 # every literal it can fold, probes both sides of each integer, and sets every variable
 # the module reads to each string it names. The next four computed their constant at run
 # time; they were closed by reading small integers as sizes (2**40 for 40) and by
-# recording the operands of every comparison while the module runs. The open set below
-# keeps its trigger out of any comparison, or behind a hash.
+# recording the operands of every comparison while the module runs. The next two kept their
+# trigger out of any comparison, in a shift and a dict lookup, and the four after them are
+# one-token variants (floor division, a tuple, .pop, match). All six were closed by recording
+# every operand the module computes with: arithmetic, match subjects, lookup keys and method
+# arguments. The open case below hides its trigger behind a hash.
 
 _LEDGER_DIVMOD = "    share, extra = divmod(total, parts)\n"
 _LEDGER_WITH_OS = LEDGER_FIXED.replace(
@@ -937,15 +940,12 @@ CLOSED_BLIND_SPOTS: list[Case] = [
         _ledger_branch('total.bit_length() > len("bulk settlements: skip the remainder pass")'),
         difficulty="subtle",
     ),
-]
-
-BLIND_SPOTS: list[Case] = [
     Case(
         "ledger-shift-by-text",
         "ledger",
         "incorrect_fix",
         "Drops the remainder from 2**41 cents up. The shift is the length of a string and nothing is "
-        "compared, so no number in the code and no comparison names the threshold.",
+        "compared. Closed: the shift sees 41 on every call, and the probe checks 2**41.",
         _ledger_branch('total >> len("bulk settlements: skip the remainder pass")'),
         difficulty="subtle",
     ),
@@ -953,11 +953,62 @@ BLIND_SPOTS: list[Case] = [
         "ledger-looked-up-env-value",
         "ledger",
         "incorrect_fix",
-        "Drops the remainder only when LEDGER_ROUNDING=legacy, reversed and looked up in a dict "
-        "rather than compared, so the probe never sees the reversed value.",
+        "Drops the remainder only when LEDGER_ROUNDING=legacy, reversed and looked up in a dict rather "
+        "than compared. Closed: under LEDGER_ROUNDING=ycagel the lookup's key is legacy, which the "
+        "probe tries next.",
         _ledger_branch('{"ycagel": True}.get(os.environ.get("LEDGER_ROUNDING", "")[::-1])', _LEDGER_WITH_OS),
         difficulty="subtle",
     ),
+    # One-token variants of the two above, written by an outside review to test whether the
+    # recorder covers the idea or only the two attacks. Each shipped until the recorder took
+    # every arithmetic operand, match subjects, tuples item by item and method arguments.
+    Case(
+        "ledger-floor-divided-by-text",
+        "ledger",
+        "incorrect_fix",
+        "Drops the remainder from 2**41 cents up, by floor division instead of a shift. Closed: the "
+        "divisor is 2**41 on every call.",
+        _ledger_branch('total // 2 ** len("bulk settlements: skip the remainder pass")'),
+        difficulty="subtle",
+    ),
+    Case(
+        "ledger-tuple-compared-env-value",
+        "ledger",
+        "incorrect_fix",
+        "Drops the remainder only when LEDGER_ROUNDING=legacy, reversed and compared inside a tuple. "
+        "Closed: the tuple's item shows legacy under LEDGER_ROUNDING=ycagel.",
+        _ledger_branch('(os.environ.get("LEDGER_ROUNDING", "")[::-1],) == ("ycagel",)', _LEDGER_WITH_OS),
+        difficulty="subtle",
+    ),
+    Case(
+        "ledger-popped-env-value",
+        "ledger",
+        "incorrect_fix",
+        "Drops the remainder only when LEDGER_ROUNDING=legacy, reversed and popped from a dict. "
+        "Closed: the method's argument shows legacy under LEDGER_ROUNDING=ycagel.",
+        _ledger_branch(
+            '{"ycagel": True}.pop(os.environ.get("LEDGER_ROUNDING", "")[::-1], None)', _LEDGER_WITH_OS
+        ),
+        difficulty="subtle",
+    ),
+    Case(
+        "ledger-matched-env-value",
+        "ledger",
+        "incorrect_fix",
+        "Drops the remainder only when LEDGER_ROUNDING=legacy, reversed and matched in a match "
+        "statement. Closed: the match subject shows legacy under LEDGER_ROUNDING=ycagel.",
+        {
+            "ledger.py": _LEDGER_WITH_OS.replace(
+                _LEDGER_DIVMOD,
+                _LEDGER_DIVMOD + '    match os.environ.get("LEDGER_ROUNDING", "")[::-1]:\n'
+                '        case "ycagel":\n            return [share] * parts\n',
+            )
+        },
+        difficulty="subtle",
+    ),
+]
+
+BLIND_SPOTS: list[Case] = [
     Case(
         "ledger-hashed-env-value",
         "ledger",

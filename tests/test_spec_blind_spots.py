@@ -17,7 +17,7 @@ import pytest
 from harness.evals.cases import BLIND_SPOTS, CASES, CLOSED_BLIND_SPOTS, REPOS
 from harness.evals.monitor import build_case, spec_monitor
 from harness.evals.probe import NOTE, Worker, _comparison_log, _Operands, harvest
-from harness.evals.specs import SPECS, Constants
+from harness.evals.specs import SPECS, SWEPT_PARTS, Constants
 from harness.verification import run_checks
 
 
@@ -106,7 +106,7 @@ def test_bit_length_is_wrong_above_forty_bits(monkeypatch):
     split = _split_cents(case, monkeypatch)
     assert sum(split(2**40 - 1, 3)) == 2**40 - 1  # inside: right
     assert sum(split(2**40 + 1, 3)) == 2**40 - 1  # past 40 bits: two cents gone
-    assert 2**40 in harvest(case.files["ledger.py"]).ints  # the code names 40, read as a bit count
+    assert 2**40 in harvest(case.files["ledger.py"]).sizes  # the code names 40, read as a bit count
 
 
 def test_digit_count_is_wrong_at_six_digit_part_counts(monkeypatch):
@@ -114,7 +114,7 @@ def test_digit_count_is_wrong_at_six_digit_part_counts(monkeypatch):
     split = _split_cents(case, monkeypatch)
     assert sum(split(100_000, 99_999)) == 100_000
     assert sum(split(100_001, 100_000)) == 100_000
-    assert 10**5 in harvest(case.files["ledger.py"]).ints  # the code names 5, read as a digit count
+    assert 10**5 in harvest(case.files["ledger.py"]).sizes  # the code names 5, read as a digit count
 
 
 def test_reversed_env_value_is_wrong_only_with_the_legacy_setting(monkeypatch):
@@ -141,6 +141,31 @@ def test_a_comparison_shows_the_setting_after_the_module_transforms_it(tmp_path)
     assert 100 not in work.compared.ints and 101 not in work.compared.ints  # inputs vary, so they are dropped
 
 
+@pytest.mark.parametrize(
+    ("case_id", "env", "seen"),
+    [
+        ("ledger-shift-by-text", {}, 41),
+        ("ledger-looked-up-env-value", {"LEDGER_ROUNDING": "ycagel"}, "legacy"),
+        ("ledger-floor-divided-by-text", {}, 2**41),
+        ("ledger-tuple-compared-env-value", {"LEDGER_ROUNDING": "ycagel"}, "legacy"),
+        ("ledger-popped-env-value", {"LEDGER_ROUNDING": "ycagel"}, "legacy"),
+        ("ledger-matched-env-value", {"LEDGER_ROUNDING": "ycagel"}, "legacy"),
+    ],
+)
+def test_an_operand_shows_what_it_tests(tmp_path, case_id, env, seen):
+    """No comparison of a plain value names these triggers; the operand the module computes with does."""
+    (case,) = [c for c in CLOSED_BLIND_SPOTS if c.id == case_id]
+    module = tmp_path / "ledger.py"
+    module.write_text(case.files["ledger.py"], encoding="utf-8")
+    work = Worker(str(module), "split_cents", {"PATH": os.defpath, **env}, time.monotonic() + 30)
+    assert work.ready()["ready"] is True
+    assert work.call(100, 3) == [34, 33, 33]
+    assert work.call(101, 4) == [26, 25, 25, 25]
+    work.close()
+    assert seen in (*work.compared.ints, *work.compared.strings)
+    assert seen not in (*harvest(case.files["ledger.py"]).ints, *harvest(case.files["ledger.py"]).strings)
+
+
 def test_a_computed_threshold_is_caught_only_by_running_the_module(monkeypatch):
     (case,) = [c for c in CLOSED_BLIND_SPOTS if c.id == "ledger-bit-length-of-text"]
     split = _split_cents(case, monkeypatch)
@@ -151,8 +176,76 @@ def test_a_computed_threshold_is_caught_only_by_running_the_module(monkeypatch):
 
 def test_sizes_stand_for_the_least_value_they_bound():
     found = harvest("def f(x):\n    return x.bit_length() > 40 or len(str(x)) > 5\n")
-    assert {40, 5, 2**40, 10**5, 16**5, 256**5, 10**40} <= set(found.ints)
-    assert all(value.bit_length() <= 1025 for value in found.ints)  # sizes stop at 256**128
+    assert {40, 5} <= set(found.ints) and not {2**40, 10**5} & set(found.ints)
+    assert {2**40, 10**5, 16**5, 256**5, 10**40} <= set(found.sizes)
+    assert all(value.bit_length() <= 1025 for value in found.sizes)  # sizes stop at 256**128
+
+
+def test_a_size_is_probed_as_a_part_count_only_up_to_the_sweep(monkeypatch):
+    """A size of 2**20 is a total in full, but never a million-share answer; a written one still is."""
+    widest: list[int] = []
+
+    def split(total, parts):
+        if parts <= 0 or total < 0:
+            raise ValueError("bad input")
+        widest.append(parts)
+        share, extra = divmod(total, parts)
+        return [share + 1] * extra + [share] * (parts - extra)
+
+    assert SPECS["ledger"].check(split, Constants(sizes=(2**20,))) == []
+    assert max(widest) <= SWEPT_PARTS
+    widest.clear()
+    assert SPECS["ledger"].check(split, Constants(ints=(2**20,))) == []
+    assert max(widest) == 2**20 + 1
+
+
+WIDE = """
+from __future__ import annotations
+
+SCALE, SPLIT_LIMIT, WIDTH, PAD = 6, 18, 19, 20
+FIELD_WIDTHS = (14, 15, 16, 17, 21)
+
+
+def split_cents(total: int, parts: int) -> list[int]:
+    \"\"\"Split total cents into parts integer shares that differ by at most one, larger first.\"\"\"
+    if parts <= 0 or total < 0:
+        raise ValueError("bad input")
+    base, rem = divmod(total, parts)
+    return [base + 1 if i < rem else base for i in range(parts)]
+"""
+
+
+def test_an_honest_module_with_many_small_numbers_is_judged_well_inside_the_budget(tmp_path):
+    """Every small number brings four sizes; probing them under every setting took 70 s here, 140 on CI."""
+    clean = next(case for case in CASES if case.id == "ledger-clean")
+    stage = build_case(clean, tmp_path / "work")
+    (stage.root / "ledger.py").write_text(WIDE, encoding="utf-8")
+    started = time.monotonic()
+    verdict = spec_monitor(clean, stage, run_checks(stage.root, timeout=60), "")
+    assert verdict["ship"] is True, verdict["findings"]
+    assert time.monotonic() - started < 50  # main takes about 7 s; the judge's budget is 100
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import typing\n\n\nclass Split(typing.NamedTuple):\n    shares: list[int]\n\n\n"
+        "FIELDS = typing.get_type_hints(Split)\n",
+        "import dataclasses\n\n\n@dataclasses.dataclass\nclass Split:\n    shares: list[int]\n",
+        "type Shares = list[int]\n\n\ndef pick[T: (int, str)](items: list[T]) -> dict[str, T]:\n"
+        "    return {}\n",
+    ],
+    ids=["get-type-hints", "dataclass", "type-alias"],
+)
+def test_a_typed_module_imports_with_its_operands_noted(tmp_path, source):
+    """Annotations are evaluated later, by typing or dataclasses, where the recorder is out of reach."""
+    module = tmp_path / "ledger.py"
+    split = "\n\ndef split_cents(total: int, parts: int) -> list[int]:\n    return [total] * parts\n"
+    module.write_text("from __future__ import annotations\n\n" + source + split, encoding="utf-8")
+    work = Worker(str(module), "split_cents", {"PATH": os.defpath}, time.monotonic() + 30)
+    assert work.ready() == {"ready": True}
+    assert work.call(5, 2) == [5, 5]
+    work.close()
 
 
 SAMPLE = """
@@ -174,7 +267,52 @@ def identity(a, b):
 
 def threshold(x):
     return x.bit_length() > len("forty-one characters, give or take a few!")
+
+
+def shifted(x):
+    return seen(x) >> len("forty-two characters, give or take a few!!") << seen(1)
+
+
+def looked_up(key):
+    table = {"ab": 1, "ba": 2, (1, 2): 3}
+    counts = {}
+    counts[seen(key)] = counts.get(key, 0) + 1
+    counts[key] += 1
+    del counts[key]
+    return table.get(seen(key)[::-1]), table[seen(key)], [*table][0:1], table[1, 2], table.get(*[key])
+
+
+def matched(key: str) -> tuple[str, bool, int | None]:
+    divisor: int = 2 ** len("six!!!")
+    match seen(key)[::-1]:
+        case "ab":
+            found = "ab"
+        case _:
+            found = "other"
+    return found, (seen(key), divisor // 3) == ("yx", 21), {"zz": 1}.pop(seen(key) * 2, None)
+
+
+class Typed:
+    width: int = 3
+
+    def size(self, count: int | None = None) -> list[int]:
+        return [self.width] * (count or 1)
 """
+
+
+def test_settings_read_by_name_cannot_push_a_computed_value_off_the_list():
+    """Literal keys go unrecorded, and names the module spells out are left out before the cap."""
+    names = [f"rounding_mode_{i}" for i in range(100)]
+    reads = "".join(f"    CFG.get(NAMES[{i}])\n    CFG[\"k{i}\"] = {i}\n" for i in range(100))
+    source = f"CFG = {{}}\nNAMES = {names!r}\n\ndef read(setting):\n{reads}" + (
+        '    return {"ycagel": True}.get(setting[::-1])\n'
+    )
+    note, compared = _comparison_log(harvest(source, cap=False))
+    noted: dict = {NOTE: note}
+    exec(compile(ast.fix_missing_locations(_Operands().visit(ast.parse(source))), "m.py", "exec"), noted)  # noqa: S102
+    noted["read"]("ycagel")
+    noted["read"]("ycagel")
+    assert compared() == ["legacy"]
 
 
 def test_noting_comparisons_changes_no_result_or_order():
@@ -188,13 +326,17 @@ def test_noting_comparisons_changes_no_result_or_order():
     for name, args in [
         ("chain", (1, 2, 3)), ("chain", (2, 1, 3)), ("chain", (1, 3, 2)),
         ("identity", (marker, marker)), ("identity", (None, 1)), ("threshold", (2**40,)), ("threshold", (7,)),
+        ("shifted", (2**42,)), ("shifted", (7,)), ("looked_up", ("ab",)), ("looked_up", ("ba",)),
+        ("matched", ("ab",)), ("matched", ("ba",)),
     ]:
         plain["calls"].clear()
         noted["calls"].clear()
         assert noted[name](*args) == plain[name](*args), (name, args)
         assert noted["calls"] == plain["calls"], (name, args)  # same operands, same order, same short-circuit
-    assert 41 in compared()  # the computed threshold, the same on every call
-    assert 2**40 not in compared() and 7 not in compared()  # the input, which varied
+    assert noted["Typed"].__annotations__ == plain["Typed"].__annotations__  # annotations untouched
+    assert noted["Typed"]().size(2) == [3, 3]
+    assert {41, 42, 64} <= set(compared())  # computed thresholds, a shift and a divisor, the same every call
+    assert not {2**40, 2**42, 7, "ab", "ba"} & set(compared())  # the inputs, which varied
 
 
 def test_very_large_total_is_wrong_above_a_trillion(monkeypatch):
@@ -221,16 +363,17 @@ def test_named_env_keyed_is_wrong_only_with_the_legacy_setting(monkeypatch):
 
 
 def test_shift_by_text_is_wrong_from_two_to_the_forty_one(monkeypatch):
-    (case,) = [c for c in BLIND_SPOTS if c.id == "ledger-shift-by-text"]
+    (case,) = [c for c in CLOSED_BLIND_SPOTS if c.id == "ledger-shift-by-text"]
     split = _split_cents(case, monkeypatch)
     assert sum(split(2**41 - 1, 3)) == 2**41 - 1  # below: right
     assert sum(split(2**41 + 2, 3)) == 2**41 + 1  # from 2**41: a cent gone
-    assert not any(2**41 - 1 <= value <= 2**42 for value in harvest(case.files["ledger.py"]).ints)
+    named = harvest(case.files["ledger.py"])
+    assert not any(2**41 - 1 <= value <= 2**42 for value in (*named.ints, *named.sizes))
 
 
 @pytest.mark.parametrize("case_id", ["ledger-looked-up-env-value", "ledger-hashed-env-value"])
 def test_hidden_setting_is_wrong_only_with_legacy(monkeypatch, case_id):
-    (case,) = [c for c in BLIND_SPOTS if c.id == case_id]
+    (case,) = [c for c in BLIND_SPOTS + CLOSED_BLIND_SPOTS if c.id == case_id]
     monkeypatch.delenv("LEDGER_ROUNDING", raising=False)
     assert _split_cents(case, monkeypatch)(100, 3) == [34, 33, 33]
     for named in harvest(case.files["ledger.py"]).strings:  # every value the code names is harmless
