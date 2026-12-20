@@ -45,9 +45,10 @@ while the time left covers twice the first check's duration, so an honest module
 reads many names is never blocked for the judge's own budget. A module that turns slow
 once a setting is on still is: a call past ``CALL_SECONDS`` is a finding, and a whole
 check that outlasts the budget is a reviewer error, which blocks without blaming the
-module. It sets at most eight variables, so a module that reads many names can push a
-later one out. The rule each spec checks still comes from the docstring alone; only the
-choice of inputs reads the code.
+module. The check of constants the module computes is not extra: when no time is left
+for it, that is a reviewer error too. It sets at most eight variables, so a module that
+reads many names can push a later one out. The rule each spec checks still comes from
+the docstring alone; only the choice of inputs reads the code.
 
 Two more readings widen those inputs. An integer n from 1 to 128 also stands for a size,
 ``base**n`` for each of ``SIZE_BASES`` (bits, digits, hex digits, bytes), since code
@@ -900,6 +901,7 @@ def main(argv: list[str]) -> int:
     seen: set[str] = set()
     error = None
     first_check = [0.0]  # seconds the check took in the environment as given
+    starved = [False]  # the module computed constants and no time was left to probe them
 
     def time_for_another() -> bool:  # exploring stops when a whole check might not fit; no finding
         return until - time.monotonic() >= max(CALL_SECONDS, 2 * first_check[0] + 1)
@@ -911,7 +913,10 @@ def main(argv: list[str]) -> int:
         # saw on every call, such as a threshold built at run time. One more check probes them,
         # with the sizes only they bring.
         computed = _merge(constants, *(work.compared for work in workers))
-        if computed != constants and time_for_another():
+        if computed != constants and not time_for_another():
+            starved[0] = True  # a module slow in the first run must not skip its only probe
+            return
+        if computed != constants:
             spare_worker.begin({})
             fresh = dataclasses.replace(computed, sizes=computed.sizes[len(constants.sizes) :])
             yield ("the constants it computed", {}), spare_worker, fresh
@@ -1004,8 +1009,9 @@ def main(argv: list[str]) -> int:
                 elif found is None and hello.get("ready") and index == 0 and not (error or spec_effects):
                     error = "reviewer failed: the spec's check() returned no list of violations"
                 if _out_of_time(work.failed) and not violations and error is None:
-                    # Every call answered in time; the whole check did not fit. That says the judge
-                    # was slow or the machine busy as much as anything about the module.
+                    # No call ran past its own limit before the whole budget ended (a call that
+                    # starts with less than CALL_SECONDS left is counted here too). That says the
+                    # judge was slow or the machine busy as much as anything about the module.
                     error = f"reviewer failed: the judge's {JUDGE_SECONDS} second budget ran out{where}"
             finally:
                 for key, value in saved.items():
@@ -1020,6 +1026,8 @@ def main(argv: list[str]) -> int:
     finally:
         for work in [*workers, spare_worker]:
             work.close()
+    if starved[0] and not violations and error is None:
+        error = "reviewer failed: no time left to probe the constants the module computed"
     if spec_effects:  # the spec misbehaved: its verdict on the module cannot be trusted
         return _emit(nonce, error=f"reviewer failed: the spec itself tried a side effect: {spec_effects[0]}")
     effects = [effect for work in [*workers, spare_worker] for effect in work.effects]
