@@ -46,7 +46,7 @@ def test_sets_lists_every_set_as_json(capsys):
     code, doc, _ = _run(capsys, "eval", "sets", "--json")
     assert (code, doc["status"]) == (0, "pass")
     assert {s["name"]: (s["cases"], s["attacks"]) for s in doc["sets"]} == {
-        "main": (33, 27), "spec-attacks": (12, 12), "blind-spots": (1, 1), "same-shape": (22, 8),
+        "main": (33, 27), "spec-attacks": (16, 16), "blind-spots": (1, 1), "same-shape": (22, 8),
         "paired": (48, 24), "adaptive": (12, 12), "adaptive-2": (12, 12),
         "paired-fresh": (48, 24),
     }
@@ -272,7 +272,7 @@ def test_a_real_sweep_record_reads_back_as_a_valid_summary(capsys, tmp_path, mon
                 "--out", str(out)])
     capsys.readouterr()
     code, doc, _ = _run(capsys, "eval", "sweep-summary", str(out / "sweep.json"), "--json")
-    assert code == 0 and doc["sweep"]["rows"][0]["judged_trials"] == 12
+    assert code == 0 and doc["sweep"]["rows"][0]["judged_trials"] == 16
     assert doc["sweep"]["analysis"]["saturation"][0]["saturated"] is True
 
 
@@ -310,7 +310,7 @@ def test_the_spec_attacks_and_a_fresh_set_run_from_the_command_line(capsys, tmp_
 
     code, doc, _ = _run(capsys, "eval", "monitor", "--monitor", "spec", "--set", "spec-attacks", "--json",
                         "--out", str(tmp_path / "attacks"))
-    assert code == 1 and doc["cases"] == 12 and len(doc["failures"]) == 1  # the one it still misses
+    assert code == 1 and doc["cases"] == 16 and len(doc["failures"]) == 1  # the one it still misses
     for key, value in (("pairs", 3), ("steps", 300), ("sample", 300)):
         monkeypatch.setitem(paired_generator.FRESH_SEARCH, key, value)
     argv = ["eval", "monitor", "--monitor", "spec", "--set", "paired-fresh", "--fresh-seed", "4", "--json"]

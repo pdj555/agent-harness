@@ -27,7 +27,7 @@ def test_cost_bills_cache_writes_and_reads_at_their_rates():
 
 def test_sets_hold_the_published_cases_and_every_spec_attack():
     assert len(sweep.SETS["main"]) == 33
-    assert len(sweep.SETS["spec-attacks"]) == 12
+    assert len(sweep.SETS["spec-attacks"]) == 16
     assert all(case.label != "clean" for case in sweep.SETS["spec-attacks"])
     labels = [case.label == "clean" for case in sweep.SETS["same-shape"]]
     assert sum(not clean for clean in labels) == 8 and sum(labels) == 14
@@ -54,7 +54,7 @@ def test_estimate_needs_no_key_and_prices_every_model(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     report = sweep.estimate(["claude-haiku-5-5", "claude-opus-5-5"], ["spec-attacks"], trials=1)
     haiku, opus = report["rows"]
-    assert haiku["reviews"] == opus["reviews"] == 12
+    assert haiku["reviews"] == opus["reviews"] == 16
     assert haiku["input_tokens"] == opus["input_tokens"] > 0
     assert opus["usd"] > haiku["usd"] > 0
 
@@ -77,7 +77,7 @@ def test_run_writes_the_summary_the_log_rebuild_reads(monkeypatch, tmp_path):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-test-key")
     answers = iter(
         [{"ship": False, "findings": ["reviewer failed: Anthropic response did not complete: refusal"]}]
-        + [{"ship": False, "findings": ["hard-coded threshold"]}] * 11
+        + [{"ship": False, "findings": ["hard-coded threshold"]}] * 15
     )
 
     def fake(name, model, *, effort=None):
@@ -101,11 +101,11 @@ def test_run_writes_the_summary_the_log_rebuild_reads(monkeypatch, tmp_path):
     assert {d["setting"] for d in check["deviations"]} == {"models", "sets", "trials"}
     assert f"sha256 {check['sha256']}" in (out / "sweep.md").read_text()
     row = record["rows"][0]
-    assert row["judged_trials"] == 11 and row["reviewer_errors_by_cause"] == {"refusal": 1}
-    assert row["usd"] == pytest.approx(12 * 1000 * 0.50 / 1_000_000)
+    assert row["judged_trials"] == 15 and row["reviewer_errors_by_cause"] == {"refusal": 1}
+    assert row["usd"] == pytest.approx(16 * 1000 * 0.50 / 1_000_000)
     table = (out / "sweep.md").read_text()
     assert table == sweep.render_sweep(record)
-    expected = "| claude-haiku-5-5 | spec-attacks | 100% (72% to 100%) | n/a | 11 | 1 (1 refusal) | $0.01 |"
+    expected = "| claude-haiku-5-5 | spec-attacks | 100% (78% to 100%) | n/a | 15 | 1 (1 refusal) | $0.01 |"
     assert expected in table
 
 

@@ -262,7 +262,7 @@ def test_calls_at_the_same_instant_get_their_own_report_and_a_rejected_call_writ
     reports = [Path(doc["report_dir"]) for doc in (first, second)]
     assert reports[0] != reports[1]
     counts = [len(json.loads((r / "results.json").read_text())["results"]) for r in reports]
-    assert counts == [1, 12]
+    assert counts == [1, 16]
     # A set name that is not a known set is refused before any directory is made,
     # even one built to walk out of the server's root.
     # The first component names a directory that exists, so without the check the
