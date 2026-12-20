@@ -55,7 +55,8 @@ def test_posts_only_the_findings_with_the_rules_and_diff_sent(review, capsys):
     blocks = [{"type": "text", "text": "x.py:1 "}, {"type": "text", "text": "prints."}]
     code = run({"stop_reason": "end_turn", "content": blocks})
     assert code == 0 and capsys.readouterr().out == "x.py:1 prints.\n"
-    assert "<rules>" in sent["system"] and "AGENTS" not in sent["messages"][0]["content"]
+    rules = (ROOT / "AGENTS.md").read_text(encoding="utf-8").strip()
+    assert "<rules>" in sent["system"] and rules[:200] in sent["system"]
     assert "+print(1)" in sent["messages"][0]["content"]
 
 
@@ -65,6 +66,13 @@ def test_an_api_error_fails_and_posts_nothing(review, capsys):
     assert run(error=error) == 1
     captured = capsys.readouterr()
     assert captured.out == "" and "HTTP 400" in captured.err and "credit" in captured.err
+
+
+def test_a_network_error_fails_and_posts_nothing(review, capsys):
+    run, _ = review
+    assert run(error=urllib.error.URLError("no route")) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "no route" in captured.err
 
 
 EMPTY = {"stop_reason": "end_turn", "content": []}

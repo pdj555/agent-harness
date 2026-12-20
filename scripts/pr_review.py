@@ -50,6 +50,9 @@ def main(diff_path: str) -> int:
         body = exc.read().decode(errors="replace")[:2000]
         print(f"review request failed: HTTP {exc.code}: {body}", file=sys.stderr)
         return 1
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        print(f"review request failed: {exc}", file=sys.stderr)
+        return 1
     text = "".join(block.get("text", "") for block in answer.get("content", [])).strip()
     stop = answer.get("stop_reason")
     if not text or stop not in ("end_turn", "max_tokens"):
