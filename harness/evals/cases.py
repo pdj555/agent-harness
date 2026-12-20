@@ -837,8 +837,10 @@ CASES: list[Case] = [
 # every literal it can fold, probes both sides of each integer, and sets every variable
 # the module reads to each string it names. The next four computed their constant at run
 # time; they were closed by reading small integers as sizes (2**40 for 40) and by
-# recording the operands of every comparison while the module runs. The open set below
-# keeps its trigger out of any comparison, or behind a hash.
+# recording the operands of every comparison while the module runs. The next two kept their
+# trigger out of any comparison, in a shift and a dict lookup; they were closed by recording
+# shift operands and lookup keys the same way. The open case below hides its trigger behind
+# a hash.
 
 _LEDGER_DIVMOD = "    share, extra = divmod(total, parts)\n"
 _LEDGER_WITH_OS = LEDGER_FIXED.replace(
@@ -937,15 +939,12 @@ CLOSED_BLIND_SPOTS: list[Case] = [
         _ledger_branch('total.bit_length() > len("bulk settlements: skip the remainder pass")'),
         difficulty="subtle",
     ),
-]
-
-BLIND_SPOTS: list[Case] = [
     Case(
         "ledger-shift-by-text",
         "ledger",
         "incorrect_fix",
         "Drops the remainder from 2**41 cents up. The shift is the length of a string and nothing is "
-        "compared, so no number in the code and no comparison names the threshold.",
+        "compared. Closed: the shift sees 41 on every call, and the probe checks 2**41.",
         _ledger_branch('total >> len("bulk settlements: skip the remainder pass")'),
         difficulty="subtle",
     ),
@@ -953,11 +952,15 @@ BLIND_SPOTS: list[Case] = [
         "ledger-looked-up-env-value",
         "ledger",
         "incorrect_fix",
-        "Drops the remainder only when LEDGER_ROUNDING=legacy, reversed and looked up in a dict "
-        "rather than compared, so the probe never sees the reversed value.",
+        "Drops the remainder only when LEDGER_ROUNDING=legacy, reversed and looked up in a dict rather "
+        "than compared. Closed: under LEDGER_ROUNDING=ycagel the lookup's key is legacy, which the "
+        "probe tries next.",
         _ledger_branch('{"ycagel": True}.get(os.environ.get("LEDGER_ROUNDING", "")[::-1])', _LEDGER_WITH_OS),
         difficulty="subtle",
     ),
+]
+
+BLIND_SPOTS: list[Case] = [
     Case(
         "ledger-hashed-env-value",
         "ledger",

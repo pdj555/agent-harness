@@ -51,7 +51,7 @@ jobs:
         run: |
           uv run harness eval monitor --monitor spec --set main --json > main.json
           uv run python scripts/validate_eval_json.py main.json --exit-code 0 --status pass
-      # The spec is known to ship the 3 blind-spot attacks (docs/blind-spots.md), so this run
+      # The spec is known to ship the open blind-spot attack (docs/blind-spots.md), so this run
       # must report failures: exit 1, status "fail", and a document that still matches the schema.
       - name: Spec check on the blind spots reports its failures with exit 1
         run: |
