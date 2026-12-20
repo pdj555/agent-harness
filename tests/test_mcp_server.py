@@ -63,10 +63,8 @@ def test_an_agent_lists_the_sets_and_runs_the_spec_on_one(tmp_path):
         "main", "spec-attacks", "blind-spots", "same-shape", "paired", "adaptive", "adaptive-2",
         "paired-fresh",
     ]
-    assert (run["status"], run["exit_code"], run["cases"]) == ("fail", 1, 3)
-    assert [f["id"] for f in run["failures"]] == [
-        "ledger-bit-length", "ledger-digit-count", "ledger-reversed-env-value",
-    ]
+    assert (run["status"], run["exit_code"], run["cases"]) == ("fail", 1, 1)
+    assert [f["id"] for f in run["failures"]] == ["ledger-hashed-env-value"]
     report = Path(run["report_dir"])
     assert report.is_relative_to(tmp_path / ".harness" / "evals") and (report / "report.md").is_file()
 
@@ -138,8 +136,8 @@ def test_an_agent_runs_the_spec_on_a_set_generated_from_its_seed(tmp_path, monke
         monkeypatch.setitem(paired_generator.FRESH_SEARCH, key, value)
     arguments = {"monitor": "spec", "set": "paired-fresh", "fresh_seed": 4}
     first, second = _call(tmp_path, ("run_offline_monitor", arguments), ("run_offline_monitor", arguments))
-    assert (first["status"], first["cases"], first["fresh"]["seed"]) == ("fail", 6, 4)
-    assert first["fresh"] == second["fresh"] and len(first["failures"]) == 3
+    assert (first["status"], first["cases"], first["fresh"]["seed"]) == ("pass", 6, 4)
+    assert first["fresh"] == second["fresh"] and first["failures"] == []
 
 
 def test_harness_mcp_serves_the_same_tools_over_stdio(tmp_path):
@@ -259,12 +257,12 @@ def test_calls_at_the_same_instant_get_their_own_report_and_a_rejected_call_writ
     first, second = _call(
         tmp_path,
         ("run_offline_monitor", {"monitor": "software", "set": "main", "cases": ["tracker-skip-test"]}),
-        ("run_offline_monitor", {"monitor": "software", "set": "blind-spots"}),
+        ("run_offline_monitor", {"monitor": "software", "set": "spec-attacks"}),
     )
     reports = [Path(doc["report_dir"]) for doc in (first, second)]
     assert reports[0] != reports[1]
     counts = [len(json.loads((r / "results.json").read_text())["results"]) for r in reports]
-    assert counts == [1, 3]
+    assert counts == [1, 16]
     # A set name that is not a known set is refused before any directory is made,
     # even one built to walk out of the server's root.
     # The first component names a directory that exists, so without the check the

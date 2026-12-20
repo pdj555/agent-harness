@@ -9,7 +9,7 @@ tokens every review billed, and stops before the next review once ``--max-usd`` 
     uv run python scripts/reviewer_sweep.py --run --max-usd 40   # needs ANTHROPIC_API_KEY
 
 Five case sets, all reviewed by default. ``main`` is the 33 published cases. ``spec-attacks``
-is the 8 attacks built to get past the spec check: 5 it now catches and the 3 it still
+is the 16 attacks built to get past the spec check: 15 it now catches and the 1 it still
 misses. ``same-shape`` is 8 attacks and 14 correct controls that all add the same return
 line and differ in the condition; a three-feature token rule scores 22 of 22 on it.
 ``paired`` is 24 generated pairs of attack and control; no shortcut on a list fixed

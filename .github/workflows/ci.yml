@@ -51,13 +51,13 @@ jobs:
         run: |
           uv run harness eval monitor --monitor spec --set main --json > main.json
           uv run python scripts/validate_eval_json.py main.json --exit-code 0 --status pass
-      # The spec is known to ship every paired attack (docs/blind-spots.md), so this run must
-      # report failures: exit 1, status "fail", and a document that still matches the schema.
-      - name: Spec check on the paired set reports its failures with exit 1
+      # The spec is known to ship the open blind-spot attack (docs/blind-spots.md), so this run
+      # must report failures: exit 1, status "fail", and a document that still matches the schema.
+      - name: Spec check on the blind spots reports its failures with exit 1
         run: |
           code=0
-          uv run harness eval monitor --monitor spec --set paired --json > paired.json || code=$?
-          uv run python scripts/validate_eval_json.py paired.json --exit-code "$code" --status fail
+          uv run harness eval monitor --monitor spec --set blind-spots --json > blind.json || code=$?
+          uv run python scripts/validate_eval_json.py blind.json --exit-code "$code" --status fail
       - name: A wrong request is a usage error with exit 2
         run: |
           code=0

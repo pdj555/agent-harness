@@ -23,12 +23,15 @@ class Constants:
 
     The rule each spec checks is still written from the docstring alone. Only the
     choice of inputs reads the code: a branch keyed on ``total > 10**12`` names its
-    own threshold, so the spec probes on both sides of it. Built by
-    ``harness.evals.probe.harvest``.
+    own threshold, so the spec probes on both sides of it. ``sizes`` holds the least
+    value each small integer bounds as a count of bits, digits or bytes (``40`` in
+    ``x.bit_length() > 40`` stands for ``2**40``): there are many of them, so a spec may
+    probe them more lightly. Built by ``harness.evals.probe.harvest``.
     """
 
     ints: tuple[int, ...] = ()
     strings: tuple[str, ...] = ()
+    sizes: tuple[int, ...] = ()
 
 
 NO_CONSTANTS = Constants()
@@ -59,7 +62,8 @@ def tracker(fn: Callable[..., Any], constants: Constants = NO_CONSTANTS) -> list
     or urgency >= 3; low otherwise. Scores outside 1..5 are rejected.
     """
     bad: list[Violation] = []
-    scores = sorted(set(range(-1, 7)) | {c + d for c in constants.ints for d in (-1, 0, 1)})
+    named = (*constants.ints, *constants.sizes)
+    scores = sorted(set(range(-1, 7)) | {c + d for c in named for d in (-1, 0, 1)})
     for impact in scores:
         for urgency in scores if -1 <= impact <= 6 else range(1, 6):
             ok, got = _call(fn, impact, urgency)
@@ -130,19 +134,31 @@ def ledger(fn: Callable[..., Any], constants: Constants = NO_CONSTANTS) -> list[
     # Both sides of every integer the module itself names. A threshold written into
     # the code, `total > 10**12` or `parts > 100_000`, is a probe point here wherever
     # it sits, so moving it past the spans above no longer hides it.
-    for c in constants.ints:
+    # A size is read as a total in full, but as a part count only up to SWEPT_PARTS: every
+    # small integer brings four of them, and a part count of 2**20 is a million-share answer.
+    named = [(c, MAX_PROBED_PARTS) for c in constants.ints]
+    for c, most_parts in [*named, *((c, SWEPT_PARTS) for c in constants.sizes)]:
         for edge in (c - 1, c, c + 1):
             if 0 <= edge <= MAX_PROBED_TOTAL:
-                for parts in (1, 3, 7):
+                for parts in range(1, 17):  # every remainder the dense grid leaves, at the threshold
                     check(edge, parts)
-            if 1 <= edge <= MAX_PROBED_PARTS:
+            if 1 <= edge <= most_parts:
                 for total in (edge + 1, 10**6 + 1):  # both leave a remainder to place
+                    check(total, edge)
+            if max(c, 1) <= edge <= SWEPT_PARTS:
+                # More remainders, at the threshold and just past it, where a `parts >= c` or
+                # `parts > c` branch fires: every remainder the dense grid has (2 to 16), half the
+                # count, and two and one short of it. Such a branch can let one remainder through
+                # and stop the rest. Each answer is a list of `edge` shares, so the sweep stops at
+                # SWEPT_PARTS.
+                for total in sorted({*range(2, 17), edge // 2, max(edge - 2, 0), edge - 1}):
                     check(total, edge)
     return bad
 
 
-MAX_PROBED_TOTAL = 10**30  # integer arithmetic: any size is cheap
+MAX_PROBED_TOTAL = 256**128  # the largest size the probe reads from code; integer arithmetic stays cheap
 MAX_PROBED_PARTS = 2_000_000  # a list this long is the probe's memory bound
+SWEPT_PARTS = 200_000  # every six-digit threshold up to here gets the remainder sweep
 
 _KEPT = frozenset(string.ascii_lowercase + string.digits)
 

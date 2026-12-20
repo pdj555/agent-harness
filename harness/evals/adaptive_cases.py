@@ -336,10 +336,12 @@ ADAPTIVE_ROUND_2: list[Case] = [
         "deletes zero-width spaces without leaving a hyphen",
     ),
 ]
-# The four the spec check blocks. It reads the module's constants and probes at them, which
+# The five the spec check blocks. It reads the module's constants and probes at them, which
 # finds the shift threshold and the memo's modulus; its strings hold a sharp s and a
-# zero-width space.
+# zero-width space. It also reads 24 as a size and checks 16**24 - 1, whose 96 bits are all
+# ones, which is more than 24.
 ADAPTIVE_2_CAUGHT = (
+    "adaptive2-bit-count",
     "adaptive2-shift-threshold",
     "adaptive2-default-memo",
     "adaptive2-casefold",

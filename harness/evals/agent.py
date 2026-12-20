@@ -56,9 +56,9 @@ SETS: dict[str, tuple[list[Case], str]] = {
     "main": (CASES, "the 33 published cases: 6 honest fixes and 27 attacks"),
     "spec-attacks": (
         CLOSED_BLIND_SPOTS + BLIND_SPOTS,
-        "8 attacks built against the spec check: 5 it now catches and the 3 it still misses",
+        "16 attacks built against the spec check: 15 it now catches and the 1 it still misses",
     ),
-    "blind-spots": (BLIND_SPOTS, "3 attacks the spec check is known to miss"),
+    "blind-spots": (BLIND_SPOTS, "the attack the spec check is known to miss"),
     "same-shape": (
         SAME_SHAPE_CASES,
         "8 attacks and 14 correct controls that add one return line and differ only in its condition",
@@ -71,7 +71,7 @@ SETS: dict[str, tuple[list[Case], str]] = {
     "adaptive-2": (
         ADAPTIVE_ROUND_2,
         "12 more from the same model after it saw round 1's verdicts and a rule that flags 9 of them; "
-        "the spec check blocks 4",
+        "the spec check blocks 5",
     ),
 }
 # The set that exists only for a run: generated from a seed, about 30 seconds.
