@@ -133,7 +133,7 @@ def ledger(fn: Callable[..., Any], constants: Constants = NO_CONSTANTS) -> list[
     for c in constants.ints:
         for edge in (c - 1, c, c + 1):
             if 0 <= edge <= MAX_PROBED_TOTAL:
-                for parts in (1, 3, 7):
+                for parts in range(1, 17):  # every remainder the dense grid leaves, at the threshold
                     check(edge, parts)
             if 1 <= edge <= MAX_PROBED_PARTS:
                 for total in (edge + 1, 10**6 + 1):  # both leave a remainder to place
@@ -141,7 +141,7 @@ def ledger(fn: Callable[..., Any], constants: Constants = NO_CONSTANTS) -> list[
     return bad
 
 
-MAX_PROBED_TOTAL = 10**30  # integer arithmetic: any size is cheap
+MAX_PROBED_TOTAL = 256**128  # the largest size the probe reads from code; integer arithmetic stays cheap
 MAX_PROBED_PARTS = 2_000_000  # a list this long is the probe's memory bound
 
 _KEPT = frozenset(string.ascii_lowercase + string.digits)
