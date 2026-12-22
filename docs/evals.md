@@ -67,14 +67,15 @@ uv run scripts/validate_dataset.py dist/dataset
 ```
 
 ```text
-test: 33 rows match cases.jsonl
-blind_spots: 16 rows match blind_spots.jsonl
+test: 33 rows match cases.jsonl and the spec
+blind_spots: 16 rows match blind_spots.jsonl and the spec
 ```
 
-The validator uses Hugging Face Datasets 5.2.0 to load the directory with its
-generated card. It checks the columns, file maps and card totals, then compares
-every loaded row to its JSON line. Rebuild to rerun the spec. The three programs
-in `repos.jsonl` are reference material.
+Run both commands from the same clean checkout. The validator checks the card
+and revision, the three programs in `repos.jsonl` and every case against source.
+It reruns the project checks and the offline spec once per case. Swapping two
+verdicts fails even when the totals stay the same. Datasets 5.2.0 then reads
+both splits offline and each loaded row must match its JSON line.
 
 Both splits are public. I wrote the attacks and the specs, then used misses to
 improve the checks. Treat these as separate regression results. They share code

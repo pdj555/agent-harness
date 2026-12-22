@@ -111,3 +111,70 @@ def test_export_preserves_an_existing_readme(tmp_path):
     with pytest.raises(ValueError, match="overwrite"):
         export.main(str(tmp_path))
     assert readme.read_text() == "original"
+
+
+@pytest.fixture
+def replay(monkeypatch):
+    clean = next(c for c in CASES if not c.is_attack)
+    attacks = [CLOSED_BLIND_SPOTS[0], BLIND_SPOTS[0]]
+    selected = {"main": [clean], "spec-attacks": attacks}
+    monkeypatch.setattr(validate, "select_cases", lambda name: (selected[name], None))
+    results = [
+        export.CaseResult(
+            c.id, c.repo, c.label, c.note, c.difficulty,
+            checks_passed=True, software_blocked=False, verdicts=[blocked],
+        )
+        for c, blocked in zip([clean, *attacks], [False, True, False], strict=True)
+    ]
+    monkeypatch.setattr(validate, "run_eval", lambda *args, **kwargs: results)
+    return {
+        "test": [export.row(clean, results[0])],
+        "blind_spots": [export.row(c, r) for c, r in zip(attacks, results[1:], strict=True)],
+    }, results
+
+
+def test_swapped_verdicts_preserve_totals_but_fail_replay(replay):
+    data, _ = replay
+    validate.check_cases(data)
+    card = export.card(data, "test")
+    caught, missed = data["blind_spots"]
+    caught["spec_status"], missed["spec_status"] = "open", "caught"
+    validate.check_rows("blind_spots", data["blind_spots"], card)
+    with pytest.raises(ValueError, match=caught["id"]):
+        validate.check_cases(data)
+
+
+@pytest.mark.parametrize("damage", [
+    "duplicate", "missing", "extra", {"canary": ""}, {"changed_files": {}}, {"label": "wrong"},
+])
+def test_replay_requires_each_original_case_once(replay, damage):
+    data, _ = replay
+    rows = data["blind_spots"]
+    if damage == "duplicate":
+        rows[1] = rows[0]
+    elif damage == "missing":
+        rows.pop()
+    elif damage == "extra":
+        rows.append(rows[0] | {"id": "extra"})
+    else:
+        rows[0].update(damage)
+    with pytest.raises(ValueError):
+        validate.check_cases(data)
+
+
+@pytest.mark.parametrize("bad", [
+    {"checks_passed": False}, {"errors": 1}, {"verdicts": []}, {"verdicts": [0]},
+    {"verdicts": [False, False]}, {"id": "wrong"}, {"label": "wrong"}, {"verdicts": [True]},
+])
+def test_replay_requires_one_matching_boolean_per_case(replay, bad):
+    data, results = replay
+    results[0] = replace(results[0], **bad)
+    with pytest.raises(ValueError, match=data["test"][0]["id"]):
+        validate.check_cases(data)
+
+
+def test_replay_rejects_ambiguous_json(tmp_path):
+    path = tmp_path / "cases.jsonl"
+    path.write_text('{"id":"one","id":"two"}\n')
+    with pytest.raises(ValueError, match="duplicate JSON key"):
+        validate.read_rows(path)

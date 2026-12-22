@@ -82,9 +82,10 @@ data to exclude from training. `repos.jsonl` holds the three starting programs.
 ## Reproduce
 
 Check out [agent-harness](https://github.com/pdj555/agent-harness) at revision
-`$revision`. A card marked `local edits` requires the uncommitted changes too.
-The exporter runs the project checks and the spec once per case. It stops if
-any check fails or a judgment is missing.
+`$revision`. The exporter runs the project checks and the spec once per case.
+The validator requires a clean checkout at that revision. It reruns both
+checks and compares every verdict by case ID. A card marked `local edits`
+cannot pass validation.
 
 ```bash
 uv sync --extra dev --locked
