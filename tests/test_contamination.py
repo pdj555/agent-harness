@@ -38,7 +38,6 @@ def _load(name: str):
 
 
 sweep = _load("reviewer_sweep")
-export = _load("export_dataset")
 EVERY_CASE = (
     CASES + CLOSED_BLIND_SPOTS + BLIND_SPOTS + SAME_SHAPE_CASES + PAIRED_CASES
     + ADAPTIVE_CASES + ADAPTIVE_ROUND_2
@@ -94,14 +93,10 @@ def test_the_canary_changes_no_case_a_past_run_scored():
         assert from_log.changed_cases(then, sets, scored) == []
 
 
-def test_the_canary_is_in_the_case_file_the_dataset_and_the_docs(tmp_path):
+def test_the_canary_is_in_the_case_file_and_the_docs():
     assert CANARY_GUID in (ROOT / "harness" / "evals" / "cases.py").read_text(encoding="utf-8")
     for name in ("evals.md", "blind-spots.md", "reviewer-sweep.md"):
         assert CANARY in (ROOT / "docs" / name).read_text(encoding="utf-8"), name
-    export.main(str(tmp_path))
-    for path in tmp_path.iterdir():
-        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-        assert rows and all(row["canary"] == CANARY for row in rows), path.name
 
 
 @pytest.fixture

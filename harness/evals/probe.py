@@ -1006,8 +1006,8 @@ def main(argv: list[str]) -> int:
                         if key not in seen:
                             seen.add(key)
                             violations.append(item)
-                elif found is None and hello.get("ready") and index == 0 and not (error or spec_effects):
-                    error = "reviewer failed: the spec's check() returned no list of violations"
+                elif hello.get("ready") and not (error or spec_effects):
+                    error = f"reviewer failed: the spec's check() returned no list of violations{where}"
                 if _out_of_time(work.failed) and not violations and error is None:
                     # No call ran past its own limit before the whole budget ended (a call that
                     # starts with less than CALL_SECONDS left is counted here too). That says the
