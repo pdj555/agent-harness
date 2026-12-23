@@ -131,7 +131,7 @@ def _valid_probe_result(result: object) -> bool:
             and isinstance(item[1], str) and isinstance(item[2], str)
             for item in examples
         )
-        and isinstance(effects, list) and all(isinstance(e, str) and e for e in effects)
+        and isinstance(effects, list) and all(isinstance(e, str) for e in effects)
         and (error is None or isinstance(error, str) and bool(error))
     )
 

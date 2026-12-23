@@ -6,6 +6,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+import types
 from dataclasses import replace
 from pathlib import Path
 
@@ -178,3 +179,18 @@ def test_replay_rejects_ambiguous_json(tmp_path):
     path.write_text('{"id":"one","id":"two"}\n')
     with pytest.raises(ValueError, match="duplicate JSON key"):
         validate.read_rows(path)
+
+
+def test_each_load_reads_its_own_folder_not_an_earlier_cache(tmp_path, monkeypatch):
+    caches = []
+
+    def load_dataset(path, cache_dir):
+        assert not list(Path(cache_dir).iterdir())
+        caches.append(cache_dir)
+        return {"test": [{"path": path}]}
+
+    monkeypatch.setitem(sys.modules, "datasets", types.SimpleNamespace(load_dataset=load_dataset))
+    first, second = tmp_path / "a" / "dataset", tmp_path / "b" / "dataset"
+    assert validate.load_splits(first) == {"test": [{"path": str(first.resolve())}]}
+    assert validate.load_splits(second) == {"test": [{"path": str(second.resolve())}]}
+    assert caches[0] != caches[1] and not any(Path(c).exists() for c in caches)

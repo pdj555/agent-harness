@@ -735,17 +735,37 @@ class Worker:
                 raise WorkerFailed("wrote something other than an answer") from None
             if not isinstance(message, dict):
                 raise WorkerFailed("wrote something other than an answer")
-            if "effect" in message:
-                self.effects.append(str(message["effect"])[:200])
-                continue
-            if "env_read" in message:
-                self.env_reads[str(message["env_read"])[:200]] = None
+            if self._noted(message):
                 continue
             if "exited" in message:  # the spare reports that the forked worker ended
                 raise WorkerFailed("ended its process")
             if "done" in message:
                 self.compared = _plain(message.get("compared"))
             return message
+
+    def _noted(self, message: dict) -> bool:
+        """Record an effect or variable report; False for anything else."""
+        if "effect" in message:
+            self.effects.append(str(message["effect"])[:200])
+            return True
+        if "env_read" in message:
+            self.env_reads[str(message["env_read"])[:200]] = None
+            return True
+        return False
+
+    def _no_stray_answers(self) -> None:
+        """Between calls the worker owes nothing but reports. An answer sent early, such as a
+        flood written at import, would be read as the answer to a later call."""
+        while b"\n" in self.pending:
+            line, _, self.pending = self.pending.partition(b"\n")
+            try:
+                message = json.loads(line)
+            except ValueError:
+                message = None
+            if not (isinstance(message, dict) and self._noted(message)):
+                raise WorkerFailed("wrote something other than an answer")
+        if self.pending:
+            raise WorkerFailed("wrote something other than an answer")
 
     def ready(self) -> dict:
         try:
@@ -762,6 +782,7 @@ class Worker:
             if "opaque" in json.dumps(_opaque_marks(encoded)):
                 raise SpecArgumentError("the spec passed an argument that cannot be sent as plain data")
             sent = json.dumps(encoded)
+            self._no_stray_answers()
             self.proc.stdin.write(sent.encode() + b"\n")
             self.proc.stdin.flush()
             message = self._message()
@@ -1006,7 +1027,8 @@ def main(argv: list[str]) -> int:
                         if key not in seen:
                             seen.add(key)
                             violations.append(item)
-                elif hello.get("ready") and not (error or spec_effects):
+                elif hello.get("ready") and not (error or spec_effects or violations or work.effects):
+                    # Wrong answers and effects already found still count against the module.
                     error = f"reviewer failed: the spec's check() returned no list of violations{where}"
                 if _out_of_time(work.failed) and not violations and error is None:
                     # No call ran past its own limit before the whole budget ended (a call that

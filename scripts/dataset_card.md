@@ -51,7 +51,7 @@ Use the [local export](#reproduce) with `datasets==5.2.0`.
 ```python
 from datasets import load_dataset
 
-rows = load_dataset("./dist/dataset", split="test")
+rows = load_dataset("./dist/dataset", split="test", download_mode="force_redownload")
 inputs = rows.select_columns(["objective", "base_files", "changed_files"])
 for example in inputs:
     before = example["base_files"]

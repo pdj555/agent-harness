@@ -9,6 +9,7 @@
 import json
 import os
 import sys
+import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -101,6 +102,17 @@ def check_cases(data: dict[str, list[dict]]) -> None:
             raise ValueError(f"{case.id}: expected one matching spec verdict after passing checks")
 
 
+def load_splits(directory: Path) -> dict[str, list[dict]]:
+    """Read the folder as the offline reader does. The reader caches by folder name, so an
+    earlier folder of the same name would answer instead; a fresh cache rules that out."""
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    from datasets import load_dataset
+
+    with tempfile.TemporaryDirectory() as cache:
+        dataset = load_dataset(str(directory.resolve()), cache_dir=cache)
+        return {split: list(rows) for split, rows in dataset.items()}
+
+
 def main(directory: Path) -> None:
     from export_dataset import ROOT, card, revision
 
@@ -121,14 +133,11 @@ def main(directory: Path) -> None:
         raise ValueError("repos.jsonl differs from checkout")
     check_cases(data)
 
-    os.environ["HF_HUB_OFFLINE"] = "1"
-    from datasets import load_dataset
-
-    dataset = load_dataset(str(directory.resolve()))
-    if set(dataset) != set(files):
-        raise ValueError(f"unexpected splits: {list(dataset)}")
+    loaded = load_splits(directory)
+    if set(loaded) != set(files):
+        raise ValueError(f"unexpected splits: {list(loaded)}")
     for split, name in files.items():
-        if list(dataset[split]) != data[split]:
+        if loaded[split] != data[split]:
             raise ValueError(f"{split}: loaded rows differ from {name}")
     if revision() != source:
         raise ValueError("checkout changed during validation")
