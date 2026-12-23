@@ -452,3 +452,32 @@ def test_running_out_of_the_judges_time_is_a_reviewer_error_not_a_finding(tmp_pa
     result = json.loads(line[len(nonce) :])
     assert result["violations"] == 0, result
     assert result["error"] == "reviewer failed: the judge's 3 second budget ran out", result
+
+
+STOPS_READING = '''
+import gc
+import io
+import os
+import time
+
+
+def split_cents(total, parts):
+    """Split total cents into parts integer shares that differ by at most one, larger first."""
+    pipe = next(
+        item.fileno() for item in gc.get_objects()
+        if isinstance(item, io.TextIOWrapper) and not item.closed and item.fileno() > 2 and item.writable()
+    )
+    while True:  # never read another call, but keep the judge busy with one early answer at a time
+        os.write(pipe, b'{"value": [0]}\\n')
+        time.sleep(0.0005)
+'''
+
+
+def test_a_module_that_stops_reading_calls_is_caught_before_the_budget_ends(tmp_path):
+    """A full input pipe used to stall the judge's write until the outer watchdog lost every finding."""
+    import time
+
+    started = time.monotonic()
+    result = _judge(tmp_path, STOPS_READING, "p.CALL_SECONDS = 1")
+    assert result["violations"] > 0 and result["error"] is None, result
+    assert time.monotonic() - started < 60

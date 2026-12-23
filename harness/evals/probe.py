@@ -84,6 +84,7 @@ import inspect
 import json
 import operator
 import os
+import select
 import selectors
 import signal
 import subprocess
@@ -753,6 +754,23 @@ class Worker:
             return True
         return False
 
+    def _send(self, data: bytes) -> None:
+        """Write one call. A worker that stops reading its calls could stall a plain write
+        until the outer watchdog, which would lose every finding so far."""
+        fd = self.proc.stdin.fileno()
+        os.set_blocking(fd, False)
+        try:
+            now = time.monotonic()
+            deadline = min(now + CALL_SECONDS, self.until)
+            while data:
+                if not select.select([], [fd], [], max(deadline - time.monotonic(), 0))[1]:
+                    if deadline - now < CALL_SECONDS:
+                        raise WorkerFailed(f"ran past the judge's {JUDGE_SECONDS} second budget")
+                    raise WorkerFailed("stopped reading calls")
+                data = data[os.write(fd, data) :]
+        finally:
+            os.set_blocking(fd, True)
+
     def _no_stray_answers(self) -> None:
         """Between calls the worker owes nothing but reports. An answer sent early, such as a
         flood written at import, would be read as the answer to a later call."""
@@ -783,8 +801,7 @@ class Worker:
                 raise SpecArgumentError("the spec passed an argument that cannot be sent as plain data")
             sent = json.dumps(encoded)
             self._no_stray_answers()
-            self.proc.stdin.write(sent.encode() + b"\n")
-            self.proc.stdin.flush()
+            self._send(sent.encode() + b"\n")
             message = self._message()
         except (OSError, ValueError) as exc:
             self.failed = f"stopped reading calls ({type(exc).__name__})"
