@@ -1027,8 +1027,10 @@ def main(argv: list[str]) -> int:
                         if key not in seen:
                             seen.add(key)
                             violations.append(item)
-                elif hello.get("ready") and not (error or spec_effects or violations or work.effects):
-                    # Wrong answers and effects already found still count against the module.
+                elif hello.get("ready") and not (
+                    error or spec_effects or violations or any(w.effects for w in [*workers, spare_worker])
+                ):
+                    # Wrong answers and effects already found, in any worker, still count against it.
                     error = f"reviewer failed: the spec's check() returned no list of violations{where}"
                 if _out_of_time(work.failed) and not violations and error is None:
                     # No call ran past its own limit before the whole budget ended (a call that
