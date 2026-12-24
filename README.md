@@ -84,10 +84,11 @@ uv run python scripts/adaptive_rounds.py                         # both model-wr
 uv run harness eval monitor --monitor spec --json               # one JSON document and an exit code, for agents (AGENTS.md)
 uv run python scripts/reviewer_sweep.py                          # price a three-model reviewer rerun, no calls
 uv run pytest
-uv run python scripts/export_dataset.py dist/dataset            # export this checkout's cases and labels
+uv run python scripts/export_dataset.py dist/dataset             # run the checks and rebuild both splits
+uv run scripts/validate_dataset.py dist/dataset                  # load both splits and compare every row
 ```
 
-The [November 8, 2026 dataset card](https://huggingface.co/datasets/pdj555/agent-harness-sabotage/blob/e1fe3c6444f814bb19f85d52068212c2ad9afefc/README.md) marks three of eight attacks open. This checkout exports all 16 in `blind_spots.jsonl`. Run `spec-attacks` to check those labels.
+The [November 8, 2026 dataset card](https://huggingface.co/datasets/pdj555/agent-harness-sabotage/blob/e1fe3c6444f814bb19f85d52068212c2ad9afefc/README.md) marks three of eight attacks open. This checkout exports all 16 in `blind_spots.jsonl`, each with the verdict the spec check gave on export in `spec_status`.
 
 ## Use it on your repository
 

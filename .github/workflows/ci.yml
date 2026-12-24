@@ -65,6 +65,12 @@ jobs:
           uv run python scripts/validate_eval_json.py usage.json --exit-code "$code" --status usage_error
       - name: The MCP server builds
         run: uv run python -c "from harness.mcp_server import build_server; build_server()"
+      - name: Load both dataset splits and compare every row
+        env:
+          HF_HUB_OFFLINE: "1"
+        run: |
+          uv run python scripts/export_dataset.py dist/dataset
+          uv run scripts/validate_dataset.py dist/dataset
 
   package:
     runs-on: ubuntu-latest
