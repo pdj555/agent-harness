@@ -727,7 +727,7 @@ class Worker:
         """The next message that is not an effect report."""
         now = time.monotonic()
         deadline = min(now + CALL_SECONDS, self.until)
-        self.waited = max(deadline - now, 0)
+        self.waited = CALL_SECONDS if deadline < self.until else max(deadline - now, 0)
         while True:
             line = self._line(deadline)
             try:
@@ -764,7 +764,7 @@ class Worker:
             deadline = min(now + CALL_SECONDS, self.until)
             while data:
                 if not select.select([], [fd], [], max(deadline - time.monotonic(), 0))[1]:
-                    if deadline - now < CALL_SECONDS:
+                    if self.until < now + CALL_SECONDS:
                         raise WorkerFailed(f"ran past the judge's {JUDGE_SECONDS} second budget")
                     raise WorkerFailed("stopped reading calls")
                 data = data[os.write(fd, data) :]
@@ -837,8 +837,7 @@ class Worker:
         if self.failed:
             return False  # hung or broke the protocol: the spare is not trusted again
         try:
-            self.proc.stdin.write(b"null\n")
-            self.proc.stdin.flush()
+            self._send(b"null\n")
             while "done" not in self._message():
                 pass
             while True:
@@ -854,8 +853,7 @@ class Worker:
         self.closed = True
         if not self.failed:
             try:
-                self.proc.stdin.write(b"null\n")
-                self.proc.stdin.flush()
+                self._send(b"null\n")
                 while "done" not in self._message():
                     pass
             except (OSError, ValueError, WorkerFailed):
@@ -884,7 +882,9 @@ class Worker:
 
 
 def _hung(failed: str | None) -> bool:
-    return bool(failed) and ("gave no answer" in failed or _out_of_time(failed))
+    if not failed:
+        return False
+    return failed == "stopped reading calls" or "gave no answer" in failed or _out_of_time(failed)
 
 
 def _out_of_time(failed: str | None) -> bool:
