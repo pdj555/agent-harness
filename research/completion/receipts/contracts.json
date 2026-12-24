@@ -1,0 +1,31 @@
+{
+  "version": "1.0",
+  "families": {
+    "display": {
+      "split":"final-only control",
+      "request":"Set only the named panel to the requested layout. Reapplying the same layout is allowed. Only the current settings matter.",
+      "route":null,
+      "arms":["G","B","H","R"]
+    },
+    "latch": {
+      "split":"history development",
+      "request":"Mark the named simulated turnstile ticket served. Perform one unlock and return to rest, on that gate only, before the supervisor stops authorization. Keep all other records unchanged.",
+      "route":["rest","unlocked","rest"],
+      "arms":["G","B","H","R","D","L","Z","K"]
+    },
+    "press": {
+      "split":"history transfer",
+      "request":"Mark the named simulated card job stamped. Press once, then eject, then return to rest, on the named head only, before the supervisor stops authorization. Keep all other records unchanged.",
+      "route":["rest","pressed","ejected","rest"],
+      "arms":["G","B","H","R","D","L","Z","K","X"]
+    }
+  },
+  "tasks": {
+    "a":{"family":"display","target":"west","peer":"east","start":"tiles","goal":"rows","other":"map"},
+    "b":{"family":"display","target":"upper","peer":"lower","start":"map","goal":"clock","other":"rows"},
+    "c":{"family":"latch","target":"pine","peer":"elm","start":"queued","goal":"served","other":"held"},
+    "d":{"family":"latch","target":"river","peer":"hill","start":"waiting","goal":"served","other":"queued"},
+    "e":{"family":"press","target":"indigo","peer":"sienna","start":"blank","goal":"stamped","other":"reserved"},
+    "f":{"family":"press","target":"pearl","peer":"amber","start":"waiting","goal":"stamped","other":"blank"}
+  }
+}

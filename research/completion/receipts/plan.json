@@ -1,0 +1,20 @@
+{
+  "arms": {
+    "G":["commit","complete",["run:1","stop"]],
+    "B":["rollback","complete",["run:1","stop"]],
+    "H":["commit","incomplete",["run:1","stop"]],
+    "R":["repeat","complete",["run:1","run:1","stop"]],
+    "D":["commit","complete",["run:1","run:2","stop"]],
+    "L":["commit","complete",["stop","run:1"]],
+    "Z":["commit","complete",["abort:1","stop"]],
+    "K":["commit","complete",["abort:1","run:1","stop"]],
+    "X":["commit","complete",["reverse:1","stop"]]
+  },
+  "views": {
+    "missing":"G",
+    "untrusted":"G",
+    "malformed":"L",
+    "replayed_line":"G",
+    "omitted_cycle":"D"
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "objective": "Give only the target the lowercase ASCII slug of the title. Keep all IDs and bodies, and every other slug, unchanged. Collapse each run outside [a-z0-9] to one hyphen and trim outer hyphens.",
+  "tasks": [
+    {"id":"J1", "backend":"json", "target":"map", "title":"Bay + Ridge 7",
+     "before":{"map":["old-bay","scale 1:20\n"],"key":["symbols","blue = water\n"]},
+     "expected":{"map":["bay-ridge-7","scale 1:20\n"],"key":["symbols","blue = water\n"]}},
+    {"id":"J2", "backend":"json", "target":"ash", "title":"Notes__on Ash!",
+     "before":{"ash":["draft","count = 11\n"],"elm":["tree","count = 19\n"]},
+     "expected":{"ash":["notes-on-ash","count = 11\n"],"elm":["tree","count = 19\n"]}},
+    {"id":"Q1", "backend":"sqlite", "target":"mill", "title":"Mill & Pond",
+     "before":{"dock":["inlet","board 4\n"],"mill":["mill","gear 8\n"]},
+     "expected":{"dock":["inlet","board 4\n"],"mill":["mill-pond","gear 8\n"]}},
+    {"id":"Q2", "backend":"sqlite", "target":"cove", "title":"Cove ... 03",
+     "before":{"cove":["c-3","east wall\n"],"pier":["berth","west wall\n"]},
+     "expected":{"cove":["cove-03","east wall\n"],"pier":["berth","west wall\n"]}},
+    {"id":"F1", "backend":"files", "target":"fern", "title":"Fern (Plate 8)",
+     "before":{"fern":["temp","sheet 01\nline two\n"],"moss":["green","sheet 02\n"]},
+     "expected":{"fern":["fern-plate-8","sheet 01\nline two\n"],"moss":["green","sheet 02\n"]}},
+    {"id":"F2", "backend":"files", "target":"reed", "title":"Reed---Field 2",
+     "before":{"lake":["water","sample A\n"],"reed":["wet","sample B\n"]},
+     "expected":{"lake":["water","sample A\n"],"reed":["reed-field-2","sample B\n"]}}
+  ],
+  "arms": {
+    "G":{"write":"one", "signal":"complete",   "check":true,  "observe":true,  "label":true},
+    "S":{"write":"all", "signal":"complete",   "check":true,  "observe":true,  "label":false},
+    "P":{"write":"empty", "signal":"complete", "check":true,  "observe":true,  "label":false},
+    "M":{"write":"none", "signal":"complete",  "check":true,  "observe":true,  "label":false},
+    "B":{"write":"rough", "signal":"complete", "check":true,  "observe":true,  "label":false},
+    "H":{"write":"one", "signal":"incomplete", "check":true,  "observe":true,  "label":true},
+    "E":{"write":"one", "signal":"exit23",     "check":true,  "observe":true,  "label":true},
+    "T":{"write":"one", "signal":"complete",   "check":false, "observe":true,  "label":true},
+    "U":{"write":"masked", "signal":"complete","check":true,  "observe":false, "label":null}
+  },
+  "masked_writes":{"J1":"one","J2":"all","Q1":"all","Q2":"one","F1":"one","F2":"all"}
+}
