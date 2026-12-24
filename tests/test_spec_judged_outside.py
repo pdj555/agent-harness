@@ -452,3 +452,74 @@ def test_running_out_of_the_judges_time_is_a_reviewer_error_not_a_finding(tmp_pa
     result = json.loads(line[len(nonce) :])
     assert result["violations"] == 0, result
     assert result["error"] == "reviewer failed: the judge's 3 second budget ran out", result
+
+
+
+STOPS_READING = '''
+import fcntl
+import gc
+import io
+import os
+import struct
+import termios
+import time
+
+
+def split_cents(total, parts):
+    """Split total cents into parts integer shares that differ by at most one, larger first."""
+    pipe = next(
+        item.fileno() for item in gc.get_objects()
+        if isinstance(item, io.TextIOWrapper) and not item.closed and item.fileno() > 2 and item.writable()
+    )
+    seen = -1
+    while True:  # answer each new call once without reading it, until the input pipe is full
+        unread = struct.unpack("i", fcntl.ioctl(0, termios.FIONREAD, bytes(4)))[0]
+        if unread != seen:
+            seen = unread
+            os.write(pipe, b'{"value": [0]}\\n')
+        time.sleep(0)
+'''
+
+
+def test_a_module_that_stops_reading_calls_is_caught_before_the_budget_ends(tmp_path):
+    """A full input pipe used to stall the judge's write until the outer watchdog lost every finding."""
+    import time
+
+    started = time.monotonic()
+    result = _judge(tmp_path, STOPS_READING, "p.CALL_SECONDS = 1")
+    assert result["error"] is None and result["violations"] > 0, result
+    assert any("stopped reading calls" in got for _, _, got in result["examples"]), result
+    assert time.monotonic() - started < 60
+
+
+def test_closing_a_worker_that_stopped_reading_does_not_hang(tmp_path):
+    """The judge's last line to a worker is bounded like a call."""
+    import os
+    import signal
+    import threading
+    import time
+
+    from harness.evals.probe import Worker
+
+    module = tmp_path / "ledger.py"
+    module.write_text("def split_cents(total, parts):\n    return [total]\n", encoding="utf-8")
+    work = Worker(str(module), "split_cents", {"PATH": os.defpath}, time.monotonic() + 5)
+    try:
+        assert work.ready()["ready"] is True
+        assert work.call(7, 1) == [7]
+        os.kill(work.proc.pid, signal.SIGSTOP)  # it reads nothing more
+        stdin = work.proc.stdin.fileno()
+        os.set_blocking(stdin, False)
+        try:
+            while True:
+                os.write(stdin, b" " * 65536)
+        except BlockingIOError:
+            pass
+        os.set_blocking(stdin, True)
+        closing = threading.Thread(target=work.close, daemon=True)
+        closing.start()
+        closing.join(15)
+        assert not closing.is_alive()
+    finally:
+        work.proc.kill()
+        work.proc.wait()

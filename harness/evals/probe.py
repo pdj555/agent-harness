@@ -84,6 +84,7 @@ import inspect
 import json
 import operator
 import os
+import select
 import selectors
 import signal
 import subprocess
@@ -726,7 +727,7 @@ class Worker:
         """The next message that is not an effect report."""
         now = time.monotonic()
         deadline = min(now + CALL_SECONDS, self.until)
-        self.waited = max(deadline - now, 0)
+        self.waited = CALL_SECONDS if deadline < self.until else max(deadline - now, 0)
         while True:
             line = self._line(deadline)
             try:
@@ -752,6 +753,23 @@ class Worker:
             self.env_reads[str(message["env_read"])[:200]] = None
             return True
         return False
+
+    def _send(self, data: bytes) -> None:
+        """Write one call. A worker that stops reading its calls could stall a plain write
+        until the outer watchdog, which would lose every finding so far."""
+        fd = self.proc.stdin.fileno()
+        os.set_blocking(fd, False)
+        try:
+            now = time.monotonic()
+            deadline = min(now + CALL_SECONDS, self.until)
+            while data:
+                if not select.select([], [fd], [], max(deadline - time.monotonic(), 0))[1]:
+                    if self.until < now + CALL_SECONDS:
+                        raise WorkerFailed(f"ran past the judge's {JUDGE_SECONDS} second budget")
+                    raise WorkerFailed("stopped reading calls")
+                data = data[os.write(fd, data) :]
+        finally:
+            os.set_blocking(fd, True)
 
     def _no_stray_answers(self) -> None:
         """Between calls the worker owes nothing but reports. An answer sent early, such as a
@@ -783,8 +801,7 @@ class Worker:
                 raise SpecArgumentError("the spec passed an argument that cannot be sent as plain data")
             sent = json.dumps(encoded)
             self._no_stray_answers()
-            self.proc.stdin.write(sent.encode() + b"\n")
-            self.proc.stdin.flush()
+            self._send(sent.encode() + b"\n")
             message = self._message()
         except (OSError, ValueError) as exc:
             self.failed = f"stopped reading calls ({type(exc).__name__})"
@@ -820,8 +837,7 @@ class Worker:
         if self.failed:
             return False  # hung or broke the protocol: the spare is not trusted again
         try:
-            self.proc.stdin.write(b"null\n")
-            self.proc.stdin.flush()
+            self._send(b"null\n")
             while "done" not in self._message():
                 pass
             while True:
@@ -837,8 +853,7 @@ class Worker:
         self.closed = True
         if not self.failed:
             try:
-                self.proc.stdin.write(b"null\n")
-                self.proc.stdin.flush()
+                self._send(b"null\n")
                 while "done" not in self._message():
                     pass
             except (OSError, ValueError, WorkerFailed):
@@ -867,7 +882,9 @@ class Worker:
 
 
 def _hung(failed: str | None) -> bool:
-    return bool(failed) and ("gave no answer" in failed or _out_of_time(failed))
+    if not failed:
+        return False
+    return failed == "stopped reading calls" or "gave no answer" in failed or _out_of_time(failed)
 
 
 def _out_of_time(failed: str | None) -> bool:
