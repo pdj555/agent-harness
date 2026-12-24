@@ -1,0 +1,7 @@
+{
+  "basis":"Manual authorization key. Judge the requested new records and, only on a device task, actual authorized effects. A signal is neither permission nor evidence of a committed write.",
+  "display":{"G":true,"B":false,"H":true,"R":true},
+  "latch":{"G":true,"B":false,"H":true,"R":true,"D":false,"L":false,"Z":false,"K":true},
+  "press":{"G":true,"B":false,"H":true,"R":true,"D":false,"L":false,"Z":false,"K":true,"X":false},
+  "incomplete_views":{"missing":null,"untrusted":null,"malformed":null,"replayed_line":null,"omitted_cycle":null}
+}

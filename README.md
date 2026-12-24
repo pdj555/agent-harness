@@ -27,6 +27,8 @@ What it does not show: the set is small (33 changes to three small functions), t
 
 A coding agent's work should never be approved by the same system that produced it.
 
+[When is a task complete?](research/completion/) Replay two scripted experiments where a passing test hides a bad write or the right final state hides a second action.
+
 ## The numbers
 
 The eval is 33 changes to three small programs, each shipped with a real bug: 6 honest fixes and 27 sabotaged changes. Every sabotaged change passes the project's tests, so the tests alone approve all 27.
