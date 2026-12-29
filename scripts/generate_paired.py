@@ -1,4 +1,4 @@
-"""Command-line entry for ``harness.evals.paired_generator``, where the code now lives so that it ships.
+"""Command-line entry for ``harness.evals.paired_generator``, where the code now lives so that it is packaged.
 
     uv run python scripts/generate_paired.py --help
 """

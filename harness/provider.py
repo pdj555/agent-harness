@@ -80,7 +80,7 @@ class DeterministicProvider:
             return _call(
                 "set_plan",
                 {
-                    "why": "Failing priority tests block shipping this library.",
+                    "why": "Failing priority tests block releasing this library.",
                     "steps": [
                         "Confirm the failing priority tests",
                         "Fix classify_priority labels to match the spec",

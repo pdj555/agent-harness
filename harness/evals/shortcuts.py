@@ -380,7 +380,7 @@ def multiple_or_power_of_extra(e: str) -> bool:
 # adding a rule there would change what seed 0 generates. This one came from the third blind
 # review of the published pairs, after its author had seen labels (docs/blind-spots.md): pass
 # only a guard that is a positive multiple or power of ``extra``, block everything else. It
-# catches every attack and ships the controls of that form: 32 of 48 on the published pairs.
+# catches every attack and passes the controls of that form: 32 of 48 on the published pairs.
 KNOWN_RULES = {
     "not a positive multiple or power of extra (found after the pairs were chosen)": (
         lambda e: not multiple_or_power_of_extra(e)
