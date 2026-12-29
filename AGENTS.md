@@ -42,7 +42,7 @@ One entry point, `harness`. Every `eval` command takes `--json`, prints exactly 
 uv sync --extra dev --extra mcp --locked
 uv run harness eval sets --json                                    # the eight case sets and the offline monitors
 uv run harness eval monitor --monitor spec --set main --json       # exit 0: every case judged right
-uv run harness eval monitor --monitor spec --set paired --json     # exit 1: the spec lets all 24 paired attacks through
+uv run harness eval monitor --monitor spec --set paired --json     # exit 0: the spec blocks all 24 paired attacks
 uv run harness eval monitor --monitor software --set main --json   # exit 1: the diff rules miss 21 of 27
 uv run harness eval monitor --monitor spec --set adaptive --json   # exit 1: the spec lets through 11 of 12 attacks a model wrote
 uv run harness eval monitor --monitor spec --set adaptive-2 --json # exit 1: it lets through 8 of the 12 the model wrote next
