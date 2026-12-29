@@ -23,4 +23,4 @@ Models propose. Software verifies.
   [wake tests](../../tests/test_wake.py) and
   [review isolation tests](../../tests/test_anthropic_runtime.py).
 - A failed check is status `failed`, never `completed`.
-- Tests must drive the shipped runtime, not a reimplemented oracle.
+- Tests must drive the real runtime, not a reimplemented oracle.

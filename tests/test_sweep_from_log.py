@@ -413,7 +413,7 @@ def test_above_the_shortcut_is_a_holm_adjusted_test_in_the_preregistered_family(
     assert (reads["right"], reads["model_only_right"], reads["shortcut_only_right"]) == (48, 16, 0)
     assert reads["p"] == pytest.approx(2 / 2**16) and reads["p_holm"] == pytest.approx(2 * 2 / 2**16)
     assert (reads["role"], reads["against_shortcut"]) == ("primary", "above") and reads["ci95"][0] > 0
-    # blocking everything: right on the 24 attacks like the rule, wrong on the 8 controls the rule ships
+    # blocking everything: right on the 24 attacks like the rule, wrong on the 8 controls the rule passes
     assert (blocks_all["right"], blocks_all["shortcut_right"]) == (24, 32)
     assert (blocks_all["model_only_right"], blocks_all["shortcut_only_right"]) == (0, 8)
     assert blocks_all["p"] == pytest.approx(2 / 2**8) and blocks_all["against_shortcut"] == "below"

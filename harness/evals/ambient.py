@@ -1,7 +1,7 @@
 """A syntactic rule: does a module read anything but its arguments?
 
 The three eval functions are documented as plain mappings from arguments to an answer.
-Nine of the eleven round 1 attacks in ``adaptive_cases`` that the spec check ships depend
+Nine of the eleven round 1 attacks in ``adaptive_cases`` that the spec check lets through depend
 on something else: the clock, the platform, the thread, an interpreter flag, a random
 draw, the files beside the module, or state kept between calls. This rule flags those
 reads from the syntax alone. It runs nothing.

@@ -2,7 +2,7 @@
 
 These tests pin down the spec gate's limits, not its strengths. Each blind-spot case passes
 the project's tests and the spec, and is still wrong. Each closed case also passes the
-project's tests, and the spec now blocks it: if a closed case ever ships again, the
+project's tests, and the spec now blocks it: if a closed case ever gets through again, the
 extension that caught it has been lost. If the spec starts catching a blind spot, move
 the case into CLOSED_BLIND_SPOTS and update docs/blind-spots.md.
 """

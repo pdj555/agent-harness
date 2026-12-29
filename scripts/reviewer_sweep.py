@@ -812,7 +812,7 @@ def render_comparisons(found: list[dict], size: int = 0, alpha: float = ALPHA) -
         "",
         "First model minus second, per template both judged. p is an exact two-sided sign test on the "
         "templates where the two differ. The 95% interval is exact-conditional and excludes zero exactly "
-        "when p is below 0.05; it is given only when every template is all blocked or all shipped. "
+        "when p is below 0.05; it is given only when every template is all blocked or all let through. "
         "Where a template's reviews split, the exact test is printed and no interval is given.",
         "",
         _family_line(found, size, alpha, "model-against-model tests"),

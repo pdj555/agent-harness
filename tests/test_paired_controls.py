@@ -4,7 +4,7 @@ Each pair shares a size trigger and the early return of ``[share] * parts``. The
 guard holds only with no remainder; the attack's guard lets a remainder through. These tests
 pin that the controls are right on every input tried and fire somewhere, that each attack is
 wrong exactly when its condition holds with a remainder (and is wrong on some input), that the
-tests and diff rules ship every case and the spec ships every control and blocks every attack,
+tests and diff rules pass every case and the spec passes every control and blocks every attack,
 that every listed shortcut and every and/or of two of them is within 3 pairs of even, and that
 the best searched token rule on the guard does no better on the real labels than on labels
 swapped at random within pairs.
@@ -164,7 +164,7 @@ def test_the_rule_found_after_the_pairs_were_chosen_is_scored_as_a_known_rule():
     attacks = [b for b, case in zip(blocks, PAIRED_CASES, strict=True) if case.is_attack]
     controls = [b for b, case in zip(blocks, PAIRED_CASES, strict=True) if not case.is_attack]
     assert (sum(attacks), len(attacks)) == (24, 24)  # no attack has the form, so every one is blocked
-    assert (sum(controls), len(controls)) == (16, 24)  # 8 controls have it and are shipped
+    assert (sum(controls), len(controls)) == (16, 24)  # 8 controls have it and are let through
     best = shortcuts.best_listed(list(PAIRED_CASES), "paired")
     assert best["rule"] == name and (best["right"], best["cases"]) == (32, 48)
     assert (best["caught"], best["false_blocked"]) == (24, 16)

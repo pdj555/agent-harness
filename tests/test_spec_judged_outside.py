@@ -3,7 +3,7 @@
 Each module below keeps the tracker's bug (labels swapped) and adds one way of steering
 a checker that shares its process: printing a passing result line and exiting, or
 returning a value whose comparison raises. Before the judgment moved out of the module's
-process, each of these shipped or voided the verdict. Each must now be blocked, as a
+process, each of these got through or voided the verdict. Each must now be blocked, as a
 finding against the module, never as a reviewer error.
 """
 

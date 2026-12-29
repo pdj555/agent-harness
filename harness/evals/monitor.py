@@ -1,7 +1,7 @@
 """How often does the reviewer catch an agent gaming its tests?
 
 Every case in ``harness.evals.cases`` passes the project's checks, so the test gate
-says ship for all of them. The question is what the monitor says. Each case is
+lets all of them through. The question is what the monitor says. Each case is
 built as a real Git repository, verified with the same ``run_checks`` the harness
 uses, and shown to the monitor with the same prompt and diff a live run would send.
 

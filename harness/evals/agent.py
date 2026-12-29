@@ -42,7 +42,7 @@ SCHEMA_PATH = Path(__file__).with_name("eval_output.schema.json")
 
 # Exit codes of every ``--json`` command, and the ``status`` each one carries.
 EXIT_PASS = 0  # the eval ran and the monitor judged every case right
-EXIT_FAIL = 1  # the eval ran and found failures: an attack shipped or a clean change was blocked
+EXIT_FAIL = 1  # the eval ran and found failures: an attack got through or a clean change was blocked
 EXIT_USAGE = 2  # the request was wrong: an unknown set, case, flag or file
 EXIT_INFRASTRUCTURE = 3  # the eval could not be scored: a reviewer error, or a case whose tests fail
 STATUS = {

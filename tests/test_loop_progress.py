@@ -1,6 +1,6 @@
 """Loop progress: stall detection and provider-failure recovery.
 
-These drive LoopAgent.turn, the shipped entry point, with scripted
+These drive LoopAgent.turn, the real entry point, with scripted
 providers. A circling provider must be stopped as stalled long before the
 step budget is gone; a provider that fails transiently must be retried,
 with the recovery recorded, instead of killing the run.

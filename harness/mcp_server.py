@@ -120,7 +120,7 @@ def build_server(root: Path | None = None) -> MCPServer:
 
         ``cases`` limits the run to those case ids. ``fresh_seed`` is for the generated set
         "paired-fresh" (about 30 seconds to build); without it a seed is drawn and returned
-        under ``fresh``. Status "fail" means the monitor shipped an attack or blocked a clean
+        under ``fresh``. Status "fail" means the monitor let an attack through or blocked a clean
         change; ``failures`` names each such case. A missing, unknown or wrongly typed
         argument comes back as a usage_error document.
         """

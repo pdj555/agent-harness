@@ -480,7 +480,7 @@ def test_rescore_keeps_each_case_difficulty_when_an_old_run_omits_it(tmp_path):
 
 
 def test_kappa_leaves_out_cases_whose_trials_tie(tmp_path):
-    """A 1-1 split across judged trials is no majority, so it is not a ship."""
+    """A 1-1 split across judged trials is no majority, so it is not a pass."""
 
     def split(case, stage, verification, objective):
         split.calls = getattr(split, "calls", 0) + 1

@@ -141,7 +141,7 @@ def test_an_agent_runs_the_spec_on_a_set_generated_from_its_seed(tmp_path, monke
 
 
 def test_harness_mcp_serves_the_same_tools_over_stdio(tmp_path):
-    """The shipped entry point as a real subprocess, spoken to over its stdin and stdout."""
+    """The real entry point as a real subprocess, spoken to over its stdin and stdout."""
 
     async def scenario():
         command = {"command": sys.executable, "args": ["-m", "harness", "mcp"]}

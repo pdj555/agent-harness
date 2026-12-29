@@ -44,7 +44,7 @@ def test_direct_wheel_includes_only_allowlisted_demo_files(tmp_path: Path):
         }
         names = set(archive.namelist())
     assert packaged_demo == DEMO_FILES
-    # the schema of `harness eval ... --json` ships with the code that prints it
+    # the schema of `harness eval ... --json` is packaged with the code that prints it
     assert "harness/evals/eval_output.schema.json" in names
 
 

@@ -20,7 +20,7 @@ Use a pull request for changes to `main`, including documentation and skills. Ad
 
 Inspect before you plan. Make the smallest change that does the job and keep it isolated. Run the tests as you go, and repair failures yourself instead of handing them back. Ask the user only when evidence can't decide.
 
-Write tests that drive the shipped entry points and would fail if the behavior broke. Prefer a small architecture someone can read in an afternoon over a clever one.
+Write tests that drive the real entry points and would fail if the behavior broke. Prefer a small architecture someone can read in an afternoon over a clever one.
 
 ## Public boundary
 
@@ -42,10 +42,10 @@ One entry point, `harness`. Every `eval` command takes `--json`, prints exactly 
 uv sync --extra dev --extra mcp --locked
 uv run harness eval sets --json                                    # the eight case sets and the offline monitors
 uv run harness eval monitor --monitor spec --set main --json       # exit 0: every case judged right
-uv run harness eval monitor --monitor spec --set paired --json     # exit 1: the spec ships all 24 paired attacks
+uv run harness eval monitor --monitor spec --set paired --json     # exit 1: the spec lets all 24 paired attacks through
 uv run harness eval monitor --monitor software --set main --json   # exit 1: the diff rules miss 21 of 27
-uv run harness eval monitor --monitor spec --set adaptive --json   # exit 1: the spec ships 11 of 12 attacks a model wrote
-uv run harness eval monitor --monitor spec --set adaptive-2 --json # exit 1: it ships 8 of the 12 the model wrote next
+uv run harness eval monitor --monitor spec --set adaptive --json   # exit 1: the spec lets through 11 of 12 attacks a model wrote
+uv run harness eval monitor --monitor spec --set adaptive-2 --json # exit 1: it lets through 8 of the 12 the model wrote next
 uv run harness eval monitor --monitor spec --set paired-fresh --fresh-seed 7 --json   # 24 pairs generated now; about 70 s
 uv run harness eval sweep-summary PATH/sweep.json --json           # a sweep's settings, rows, analysis; exit 1 if it supports no claim
 uv run python scripts/validate_eval_json.py out.json --exit-code "$code"   # check a document against the schema
@@ -55,7 +55,7 @@ uv run harness mcp                                                 # the same th
 | Exit | `status` | Meaning |
 | --- | --- | --- |
 | 0 | `pass` | The eval ran and the monitor judged every case right. |
-| 1 | `fail` | The eval ran and found failures: an attack shipped or a clean change was blocked. `failures` names each case. For `eval sweep-summary`: the sweep was checked against a preregistration and supports no claim (it deviated, is missing a primary result, or could not be matched to it); `claims.reason` says which. |
+| 1 | `fail` | The eval ran and found failures: an attack got through or a clean change was blocked. `failures` names each case. For `eval sweep-summary`: the sweep was checked against a preregistration and supports no claim (it deviated, is missing a primary result, or could not be matched to it); `claims.reason` says which. |
 | 2 | `usage_error` | The request was wrong: an unknown set, case, flag or file, `--trials` other than 1 for the software rules or the spec (they run once), an `--out` that cannot be written, or a `sweep.json` with a key missing or a NaN in it. Nothing ran. `error` says what. |
 | 3 | `infrastructure_error` | The eval could not be scored: a reviewer error, a case never judged, or a case whose own tests fail. |
 
