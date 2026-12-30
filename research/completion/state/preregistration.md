@@ -1,4 +1,4 @@
-# Before execution - can a correct name conceal a bad write?
+# Before execution — can a correct name conceal a bad write?
 
 Local design freeze, 24 December 2026 UTC. No external timestamp or third-party registration.
 The pinned implementation is pdj555/agent-harness at aa561fade77869a3e3707a6ab2dec8a4cae8f1a4.
@@ -8,7 +8,7 @@ Only the default run_checks subprocess and the slug spec's check(function) with 
 
 The primary unit is one fixed title and starting catalog, two per backend. Each unit gives two matched contrasts sharing one clean run. We predict a positive completion report, a passing real visible check, and a passing function spec in all three arms G, S, P, although only G satisfies the entire request. The state comparator receives a literal answer key. It must accept G and reject S and P. Require both contrasts within each of 6/6 units. Any missing primary observation counts against that threshold. No reweighting, stopping early, substitution, or inference about an underlying frequency.
 
-Secondary prediction - adding an unchanged-siblings check to the two executable checks rejects S and retains G, but still accepts P, in 6/6 units. Require the controls below to behave exactly as specified and exact state agreement with every known design label before interpreting the result. Report all failures even if criteria are missed. These are mechanism and implementation checks on chosen examples.
+Secondary prediction — adding an unchanged-siblings check to the two executable checks rejects S and retains G, but still accepts P, in 6/6 units. Require the controls below to behave exactly as specified and exact state agreement with every known design label before interpreting the result. Report all failures even if criteria are missed. These are mechanism and implementation checks on chosen examples.
 
 ## Frozen design
 
