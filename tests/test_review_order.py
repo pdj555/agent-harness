@@ -4,6 +4,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -128,3 +129,27 @@ def test_run(manifest, tmp_path, monkeypatch):
     assert partial["unscored"] == {"abstain": 1, "malformed": 1, "error": 1, "missing": 61}
     assert partial["tasks"] == 0 and not partial["complete"]
     assert partial["unavailable_pairs"] == 22
+
+
+def test_contradictory_verdicts(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT))
+    from research.review_order import run
+
+    def request(*args):
+        message = {"content": '{"verdict":"reject","verdict":"accept"}'}
+        return {"done": True, "done_reason": "stop", "message": message}
+
+    monkeypatch.setattr(run, "request", request)
+    assert run.judge("prompt", "log", 1) == "malformed"
+
+
+def test_in_flight_deadline(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT))
+    from research.review_order import run
+
+    def slow_reply(*args):
+        time.sleep(0.2)
+        return {"done": True, "done_reason": "stop", "message": {"content": '{"verdict":"accept"}'}}
+
+    monkeypatch.setattr(run, "request", slow_reply)
+    assert run.judge("prompt", "log", 0.05) == "error"

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import signal
 from contextlib import closing
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
@@ -23,6 +24,10 @@ def request(path: str, timeout: float, body: dict | None = None) -> dict:
         return json.load(response)
 
 
+def expire(signum, frame):
+    raise TimeoutError
+
+
 def judge(prompt: str, content: str, timeout: float) -> str:
     body = {
         "model": MODEL,
@@ -37,20 +42,24 @@ def judge(prompt: str, content: str, timeout: float) -> str:
             "properties": {"verdict": {"type": "string", "enum": VERDICTS}},
         },
     }
+    # A socket timeout alone allows a slow stream of bytes to run past the deadline.
+    previous = signal.signal(signal.SIGALRM, expire)
     try:
+        signal.setitimer(signal.ITIMER_REAL, timeout)
         reply = request("/api/chat", timeout, body)
         if reply["done"] is True and reply["done_reason"] == "stop":
-            decision = json.loads(reply["message"]["content"])
-            if (
-                isinstance(decision, dict)
-                and set(decision) == {"verdict"}
-                and decision["verdict"] in VERDICTS
-            ):
-                return decision["verdict"]
+            # Preserve duplicate keys. Only a single verdict is valid.
+            fields = json.loads(reply["message"]["content"], object_pairs_hook=tuple)
+            for verdict in VERDICTS:
+                if fields == (("verdict", verdict),):
+                    return verdict
     except (OSError, HTTPException):
         return "error"
     except (KeyError, ValueError, TypeError):
         pass
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
     return "malformed"
 
 

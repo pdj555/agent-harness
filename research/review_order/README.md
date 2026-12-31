@@ -38,7 +38,9 @@ One local run with Ollama 0.40.25 and `gpt-oss:20b` (MXFP4). Low reasoning effor
 
 ## Reproduce
 
-From the repository root, use Python 3.14.3 and uv. Stop after `prepare` for the offline scores. To run the model, serve the specified version locally with Ollama. Verdicts can vary even with the same seed.
+From the repository root, use Python 3.14.3 and uv. Stop after `prepare` for the offline scores. To run the model, serve the specified version locally with Ollama on macOS or Linux. Verdicts can vary even with the same seed.
+
+The five-minute pilot used the frozen code. The runner now rejects duplicate verdict fields and interrupts slow responses at the deadline. Only parsed decisions were saved, so the original replies cannot be checked for duplicate fields.
 
 ```bash
 d=$(mktemp -d)
