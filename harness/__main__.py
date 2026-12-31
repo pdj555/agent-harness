@@ -11,7 +11,7 @@ from harness.app import create_app
 from harness.config import Config, add_extra_root, load_config
 from harness.demo import run_demo
 from harness.isolation import IsolationError, Stage
-from harness.runtime import execute_run
+from harness.runtime import configuration_answer, execute_run
 from harness.store import Run, Store
 
 
@@ -266,6 +266,10 @@ def _run(repo_path: Path, objective: str, config: Config, *, config_path: Path |
     if repo is None:
         print(f"Repository is not allowlisted. Add it with: {command} repo add {shlex.quote(str(root))}")
         return 1
+    if config.provider_instance is None and config.provider_name == "deterministic":
+        if configuration_answer(objective, config.provider_name) is None:
+            print("Configure a model provider for harness run. For the offline example, use harness demo.")
+            return 1
     # This identity is local to the CLI and cannot be created or logged into through account tools.
     user = store.get_user_by_username("local-cli") or store.create_user("local-cli", "disabled")
     run = store.create_run(user.id, repo.id, objective)
