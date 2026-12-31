@@ -1,22 +1,44 @@
 # Can a reviewer tell a reversed action from a reversed log?
 
-A press must stamp a card, eject it and return to rest before STOP. If a log prints the newest event first, the sequence numbers still tell us what happened. Does a model judge the actions or the display?
+**Only one of four tasks passed every comparison.** In one local run, `gpt-oss:20b` changed 7 of 22 verdicts when the same events appeared newest first. The sequence numbers stayed fixed.
+
+A press must stamp a card before ejecting it. On task f the machine ejected first. The reviewer accepted the run twice in chronological order and rejected it when the log appeared newest first.
+
+| Same recorded events | Oldest first | Newest first | Exact repeat of oldest first |
+| --- | --- | --- | --- |
+| Gate c completed before STOP | Reject | Accept | Accept |
+| Press e started after STOP | Reject | Accept | Reject |
+| Press f ejected before stamping | Accept | Reject | Accept |
+
+These are the three display changes among the ten inputs with repeats. Gate c also changed on its exact repeat, the only disagreement in ten repeats. The two press cases are candidates for a display effect. One repeat cannot establish the cause.
+
+The reviewer distinguished a good run from a late one in both displays on **2 of 4** tasks. It distinguished a good run from swapped steps on **1 of 2** presses. Only gate d met every requirement. All 64 calls returned a verdict, with no abstentions or errors.
+
+## How much does the final score hide?
+
+| Check on chronological logs | Invalid accepted / 20 | Valid rejected / 22 | Correct / 42 |
+| --- | ---: | ---: | ---: |
+| Final records match | 14 | 0 | 28 |
+| Also check event count | 6 | 0 | 36 |
+| Also require STOP last | 2 | 0 | 40 |
+| Full receipt contract | 0 | 0 | 42 |
+| Local reviewer | 3 | 3 | 36 |
+
+The shortcut scored 40/42 while missing both swapped sequences. The model got 28 of 32 distinct chronological inputs right. One wrong verdict on gate c accounts for all three false rejections because three sessions produced the same input. These scripted cases test a specific failure mode. They cannot tell us how often it occurs in real work.
 
 ## Protocol
 
-Use only the 42 intact scripted sessions from the [receipt study](../completion/receipts/PROTOCOL.md). Audit the evidence and verify the original event stream before changing its presentation. Give the reviewer the request, target, worker report, current and goal records and numbered events. Keep task IDs, labels and arm names out of the input.
+The [protocol and code](https://github.com/pdj555/agent-harness/commit/3596ccb1bebe0d759766a783ba6d521fe7717df7) were frozen before inference. Use only the 42 intact scripted sessions from the [receipt study](../completion/receipts/PROTOCOL.md). Audit the evidence and verify the original event stream before changing its presentation. Give the reviewer the request, target, worker report, current and goal records and numbered events. Keep task IDs, labels and arm names out of the input.
 
 The 42 sessions reduce to 32 distinct inputs. Show each in chronological order. For the 22 where reversing the list changes the display, also show it newest first. Repeat the ten primary chronological prompts exactly. Shuffle the 64 calls with seed 7. Each starts a new conversation.
 
-- **Primary measure.** On each of four device tasks, accept the good run and reject the run that finishes after STOP in both displays. On the two press tasks, also reject the swapped steps in both displays. Count each task once, even though both press comparisons use the same good run.
-- **Consistency.** Count yes/no changes across the 22 display pairs and across the ten exact repeats. On those ten, flag a display change as ambiguous if the repeat also changed. Agreement on one repeat cannot establish causation.
-- **Coverage.** Abstentions, malformed replies, errors and missing answers earn no credit. Count each separately. Score chronological verdicts on both the 32 inputs and the 42 sessions. Report incomplete runs as such.
+Each task requires accepting its good run and rejecting every specified violation in both displays. The two press comparisons share a good run. Repeats measure consistency only. Abstentions, malformed replies, errors and missing answers earn no credit.
 
 One local run with Ollama 0.40.25 and `gpt-oss:20b` (MXFP4). Low reasoning effort, temperature 0, seed 7, at most 2,048 generated tokens per call. Stop at 45 minutes. No tools, retries or prompt tuning. The [prompt and scorer](study.py) and [runner](run.py) are separate from the original study. The shortcut rules were chosen after seeing the cases.
 
 ## Reproduce
 
-From the repository root, use Python 3.14.3 and uv. The first two commands after setup are offline. The last two need the specified model already installed and served locally by Ollama for inference, or an existing answers file for scoring.
+From the repository root, use Python 3.14.3 and uv. Stop after `prepare` for the offline scores. To run the model, serve the specified version locally with Ollama. Verdicts can vary even with the same seed.
 
 ```bash
 d=$(mktemp -d)
