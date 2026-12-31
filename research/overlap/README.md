@@ -9,6 +9,8 @@
 | Codex only | 30 |
 | Neither | **92** |
 
+[Do identical patches get the same grade?](AUDIT.md) A follow-up audit found two Sphinx grades that change second place. The calculations here use the original grades.
+
 ## What would a reviewer have to do?
 
 Always choosing Opus resolves 378 issues. A perfect choice between the two existing attempts resolves 408. That leaves at most **6 percentage points** for a reviewer that can only choose a patch.
