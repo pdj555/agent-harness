@@ -11,7 +11,7 @@ uv run ruff check harness tests scripts
 uv run python scripts/scan_secrets.py
 ```
 
-`uv run harness demo` is the fastest end-to-end check. It runs the scripted agent against `examples/sample-repo` and should end with `status: completed`.
+`uv run harness demo` fixes the priority labels in a temporary copy of `examples/sample-repo`. It runs offline, ignores local settings and should end with `status: completed`. For a custom task, use `harness run REPO "TASK"`.
 
 ## What a good change looks like
 
