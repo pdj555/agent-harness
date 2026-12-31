@@ -41,6 +41,8 @@ Open http://127.0.0.1:7465, log in, pick the repository, and type an objective. 
 
 Leave it unset and the first key found wins. `HARNESS_MODEL` picks the model.
 
+Without a model, `harness run` can report its configuration but refuses to edit a repository. Use `harness demo` for the scripted example.
+
 ## Review
 
 Every diff that passes the tests goes through the software review step. Tests must still exist, an implementation file must have changed, and the diff is checked for new skip markers, deleted tests, and a `conftest.py` that replaces project code at import. The [monitor eval](evals.md) measures the software rules at 6 of 27 attacks caught. Model review prefers another vendor:

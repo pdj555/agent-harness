@@ -155,6 +155,24 @@ def test_run_rejects_repository_outside_allowlist(cli_config, tmp_path, capsys):
     assert store.get_user_by_username("local-cli") is None
 
 
+def test_run_without_a_model_cannot_complete_the_demo_instead(workspace, tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert main(["repo", "add", str(workspace)]) == 0
+    before = (workspace / "tracker.py").read_bytes()
+    objective = "Add a minutes-to-seconds conversion. Leave priority labels alone."
+
+    assert main(["run", str(workspace), objective]) == 1
+
+    output = capsys.readouterr().out
+    assert "model provider" in output and "harness demo" in output
+    assert "Apply with:" not in output
+    assert not (tmp_path / ".harness" / "stages").exists()
+    assert (workspace / "tracker.py").read_bytes() == before
+
+    assert main(["run", str(workspace), "What model is configured?"]) == 0
+    assert "deterministic" in capsys.readouterr().out
+
+
 def test_failed_run_returns_nonzero_and_cannot_apply(cli_config, capsys):
     cli_config.provider_instance = ScriptedProvider([Completion(text="The fix is done.")])
     cli_config.max_repairs = 0
