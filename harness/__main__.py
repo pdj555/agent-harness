@@ -5,10 +5,11 @@ import shlex
 import sys
 from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from harness.accounts import create_account
 from harness.app import create_app
-from harness.config import Config, add_extra_root, load_config
+from harness.config import DEFAULT_SAMPLE, Config, add_extra_root, load_config
 from harness.demo import run_demo
 from harness.isolation import IsolationError, Stage
 from harness.runtime import configuration_answer, execute_run
@@ -104,11 +105,12 @@ def _main(argv: list[str], parser_class: type[argparse.ArgumentParser]) -> int:
     run.add_argument("objective")
     apply = sub.add_parser("apply", help="apply a verified run to its repository")
     apply.add_argument("run_id")
-    demo = sub.add_parser("demo", help="run the sample-repository demo")
-    demo.add_argument(
-        "--objective",
-        default="Find the highest impact reliability problem, fix it, and prove the result.",
+    demo = sub.add_parser(
+        "demo",
+        help="fix a sample bug offline in a temporary repository",
+        description="Watch a script fix reversed priority labels and run the sample tests offline.",
     )
+    demo.add_argument("--objective", help=argparse.SUPPRESS)
     users = sub.add_parser("user", help="operator account tools")
     user_sub = users.add_subparsers(dest="user_command")
     add_user = user_sub.add_parser("add", help="create a local account")
@@ -197,7 +199,11 @@ def _main(argv: list[str], parser_class: type[argparse.ArgumentParser]) -> int:
             return 2
         serve()
         return 0
-    config = load_config(args.config, prefer_live=command != "demo")
+    if command == "demo":
+        if args.config is not None or args.objective is not None:
+            parser.error('demo uses a fixed sample. For a custom task, use harness run REPO "TASK".')
+        return _demo()
+    config = load_config(args.config)
     if command == "run":
         if not args.objective.strip():
             parser.error("objective must not be blank")
@@ -227,29 +233,29 @@ def _main(argv: list[str], parser_class: type[argparse.ArgumentParser]) -> int:
             return 1
         print(root)
         return 0
-    if command == "demo":
-        result = run_demo(config, objective=args.objective)
-        print(f"status: {result.status}")
-        if result.verification:
-            print(f"verification_passed: {result.verification.get('passed')}")
-            print(result.verification.get("output", "")[-2000:])
-        if result.review:
-            print(f"review: {result.review.get('summary')}")
-        if result.files_changed:
-            print("files:")
-            for name in result.files_changed:
-                print(f"  {name}")
-        if result.diff:
-            print(result.diff)
-        if result.result:
-            print(result.result)
-        return 0 if result.status == "completed" else 1
 
     import uvicorn
 
     app = create_app(config)
     uvicorn.run(app, host=config.host, port=config.port, log_level="info")
     return 0
+
+
+def _demo() -> int:
+    print("Scripted demo in a temporary repository.\n", flush=True)
+    with TemporaryDirectory(prefix="harness-demo-") as temp:
+        config = Config(workspace_roots=[DEFAULT_SAMPLE], data_dir=Path(temp))
+        result = run_demo(config, objective="Fix the reversed priority labels in tracker.py.")
+    if result.diff:
+        print(result.diff.rstrip(), end="\n\n")
+    if result.verification:
+        print(result.verification.get("output", "")[-2000:].strip())
+    if result.review:
+        print(f"review: {result.review.get('summary')}")
+    if result.status != "completed" and result.result:
+        print(result.result)
+    print(f"status: {result.status}")
+    return 0 if result.status == "completed" else 1
 
 
 def _cli_store(config: Config) -> Store:

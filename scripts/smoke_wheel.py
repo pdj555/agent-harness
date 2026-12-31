@@ -20,7 +20,7 @@ def main() -> int:
         return 2
     wheel = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="agent-harness-wheel-") as temp:
-        root = Path(temp)
+        root = Path(temp).resolve()
         with zipfile.ZipFile(wheel) as archive:
             names = set(archive.namelist())
             packaged_demo = {

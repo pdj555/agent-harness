@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -46,6 +47,19 @@ def test_direct_wheel_includes_only_allowlisted_demo_files(tmp_path: Path):
     assert packaged_demo == DEMO_FILES
     # the schema of `harness eval ... --json` is packaged with the code that prints it
     assert "harness/evals/eval_output.schema.json" in names
+
+    # The system temp directory can be a symlink, as on macOS.
+    alias = tmp_path / "temp"
+    alias.symlink_to(output, target_is_directory=True)
+    smoke = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "smoke_wheel.py"), str(wheel)],
+        cwd=tmp_path,
+        env={**os.environ, "TMPDIR": str(alias)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert smoke.returncode == 0, smoke.stdout + smoke.stderr
 
 
 def test_secret_scan_rejects_sensitive_file_in_wheel(tmp_path: Path):
