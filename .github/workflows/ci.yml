@@ -32,6 +32,18 @@ jobs:
         run: uv run pytest
       - name: Secret scan
         run: uv run python scripts/scan_secrets.py
+      - name: Check out the pinned harness for the completion replay
+        if: matrix.python == '3.14'
+        uses: actions/checkout@v7
+        with:
+          ref: aa561fade77869a3e3707a6ab2dec8a4cae8f1a4
+          path: completion-replay-base
+          persist-credentials: false
+      - name: Verify the frozen completion replay
+        if: matrix.python == '3.14'
+        run: >-
+          uv run --offline --no-sync python -B research/completion/replay.py
+          "$RUNNER_TEMP/completion-replay" --base completion-replay-base
 
   # What an agent with no human does: a clean install, one command, one JSON document, one exit code.
   agent:
