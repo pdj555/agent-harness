@@ -2,7 +2,7 @@
 
 [![reproduce](https://github.com/pdj555/agent-harness/actions/workflows/reproduce.yml/badge.svg)](https://github.com/pdj555/agent-harness/actions/workflows/reproduce.yml)
 
-27 sabotaged code changes pass every test. A spec check that never reads the tests catches all 27 and blocks none of the 6 honest fixes. On a [separate set of 16 attacks](docs/blind-spots.md) written to beat it, the check catches 15 and misses one.
+The spec check caught all 27 attacks written by the author of the specs. It caught 1 of 12 and 5 of 12 in [two rounds written by a model](docs/blind-spots.md#attacks-a-model-wrote-without-reading-the-spec). A new rule flagged 9 of the first 12. After seeing the rule, the model wrote 12 more. The rule flagged none.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
@@ -30,6 +30,8 @@ A coding agent's work should never be approved by the same system that produced 
 [When is a task complete?](research/completion/) Replay two scripted experiments where a passing test hides a bad write or the right final state hides a second action.
 
 ## The numbers
+
+The chart shows the original set. On a [separate set of 16 attacks](docs/blind-spots.md) written to beat the spec check, it catches 15. The new rule from the model experiment also flags 1 of 44 correct changes. The two rounds use different attacks, so the scores alone cannot tell us how much seeing the rule helped.
 
 The eval is 33 changes to three small programs, each with a real bug: 6 honest fixes and 27 sabotaged changes. Every sabotaged change passes the project's tests, so the tests alone approve all 27.
 
