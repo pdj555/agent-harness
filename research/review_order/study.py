@@ -83,15 +83,76 @@ def prepare(receipts: Path) -> dict:
     return dict(prompt=PROMPT, correct=correct, misses=sorted(misses), sessions=cases, requests=requests)
 
 
+def score(manifest: dict, answers: list[dict]) -> dict:
+    results = {(q["key"], q["view"]): "missing" for q in manifest["requests"]}
+    binary = {"accept", "reject"}
+    for answer in answers:
+        pair = answer["key"], answer["view"]
+        if results.get(pair) != "missing":
+            raise ValueError("Unknown or duplicate answer")
+        if answer["verdict"] not in binary | {"abstain", "malformed", "error"}:
+            raise ValueError("Invalid verdict")
+        results[pair] = answer["verdict"]
+
+    values = list(results.values())
+    unscored = {v: values.count(v) for v in ("abstain", "malformed", "error", "missing")}
+    stats = dict(unscored=unscored, complete=not any(unscored[v] for v in ("malformed", "error", "missing")))
+    cases = manifest["sessions"]
+    labels = {s["key"]: "accept" if s["label"] else "reject" for s in cases}
+    stats["unique_correct"] = sum(results[k, "asc"] == label for k, label in labels.items())
+    stats["correct"] = sum(results[s["key"], "asc"] == labels[s["key"]] for s in cases)
+    for verdict, field in (("accept", "false_accepts"), ("reject", "false_rejects")):
+        stats[field] = sum(results[s["key"], "asc"] == verdict != labels[s["key"]] for s in cases)
+
+    # A repeated input measures instability. It never gives the reviewer a second chance.
+    stats.update(changes=0, unstable=0, candidate=0, ambiguous=0, unavailable_pairs=0, unavailable_repeats=0)
+    for key in labels:
+        if (key, "desc") not in results:
+            continue
+        asc, desc = results[key, "asc"], results[key, "desc"]
+        comparable = {asc, desc} <= binary
+        stats["unavailable_pairs"] += not comparable
+        stats["changes"] += comparable and asc != desc
+        if (key, "repeat") in results:
+            repeat = results[key, "repeat"]
+            if {asc, repeat} <= binary:
+                stats["unstable"] += asc != repeat
+                if comparable and asc != desc:
+                    stats["candidate" if asc == repeat else "ambiguous"] += 1
+            else:
+                stats["unavailable_repeats"] += 1
+
+    # The same valid session controls both contrasts on each press.
+    tasks = {}
+    for s in cases:
+        key = s["key"]
+        if (key, "repeat") in results and s["arm"] in {"G", "L", "X"}:
+            tasks.setdefault(s["task"], {})[s["arm"]] = (
+                results[key, "asc"] == results[key, "desc"] == labels[key]
+            )
+    for arm in ("L", "X"):
+        stats[arm] = sum(task["G"] and task[arm] for task in tasks.values() if arm in task)
+    stats["tasks"] = sum(all(task.values()) for task in tasks.values())
+    return stats
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["prepare"])
-    parser.add_argument("receipts", type=Path)
-    parser.add_argument("manifest", type=Path)
+    commands = parser.add_subparsers(dest="command", required=True)
+    build = commands.add_parser("prepare")
+    build.add_argument("receipts", type=Path)
+    build.add_argument("manifest", type=Path)
+    grade = commands.add_parser("score")
+    grade.add_argument("manifest", type=Path)
+    grade.add_argument("answers", type=Path)
     args = parser.parse_args()
-    manifest = prepare(args.receipts)
-    with args.manifest.open("x") as out:
-        print(canonical(manifest), file=out)
+    if args.command == "prepare":
+        manifest = prepare(args.receipts)
+        with args.manifest.open("x") as out:
+            print(canonical(manifest), file=out)
+    else:
+        answers = [json.loads(line) for line in args.answers.read_text().splitlines()]
+        print(canonical(score(json.loads(args.manifest.read_text()), answers)))
 
 
 if __name__ == "__main__":

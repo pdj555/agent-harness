@@ -56,3 +56,75 @@ def test_corruption(receipts, tmp_path):
     proc = subprocess.run([*STUDY, "prepare", copy, dest], cwd=ROOT, capture_output=True, text=True)
     assert proc.returncode != 0 and not dest.exists()
     assert "Checksum mismatch for streams.json" in proc.stderr
+
+
+def read_score(manifest, path):
+    return json.loads(subprocess.check_output([*STUDY, "score", manifest, path], cwd=ROOT))
+
+
+def test_score(manifest, tmp_path):
+    m = json.loads(manifest.read_text())
+    truth = {s["key"]: "accept" if s["label"] else "reject" for s in m["sessions"]}
+    key = next(s["key"] for s in m["sessions"] if (s["task"], s["arm"]) == ("e", "X"))
+    path = tmp_path / "answers"
+
+    def simulate(*flipped):
+        with path.open("w") as out:
+            for q in reversed(m["requests"]):
+                verdict = "accept" if q["key"] == key and q["view"] in flipped else truth[q["key"]]
+                print(json.dumps(dict(key=q["key"], view=q["view"], verdict=verdict)), file=out)
+        return read_score(manifest, path)
+
+    perfect = simulate()
+    assert (perfect["L"], perfect["X"], perfect["tasks"]) == (4, 2, 4)
+    assert perfect["complete"] and perfect["correct"] == 42 and perfect["unique_correct"] == 32
+    flip = simulate("desc")
+    assert (flip["L"], flip["X"], flip["tasks"]) == (4, 1, 3)
+    assert (flip["changes"], flip["candidate"], flip["ambiguous"]) == (1, 1, 0)
+    both = simulate("desc", "repeat")
+    assert (both["unstable"], both["candidate"], both["ambiguous"]) == (1, 0, 1)
+    wrong = simulate("asc", "desc", "repeat")
+    assert (wrong["changes"], wrong["false_accepts"], wrong["tasks"]) == (0, 1, 3)
+    with path.open("a") as out:
+        print(path.read_text().splitlines()[0], file=out)
+    with pytest.raises(subprocess.CalledProcessError):
+        read_score(manifest, path)
+
+
+def test_run(manifest, tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT))
+    from research.review_order import run
+
+    calls = []
+    out = tmp_path / "answers"
+    m = json.loads(manifest.read_text())
+
+    def request(path, timeout, body=None):
+        if path == "/api/tags":
+            return {"models": [{"name": "gpt-oss:20b", "digest": "local"}]}
+        assert path == "/api/chat" and 0 < timeout <= 2700
+        assert body["messages"] == [
+            {"role": "system", "content": m["prompt"]},
+            {"role": "user", "content": m["requests"][len(calls)]["content"]},
+        ]
+        assert body["think"] == "low" and body["stream"] is False
+        assert body["options"] == {"seed": 7, "temperature": 0, "num_predict": 2048}
+        calls.append(body)
+        if len(calls) == 3:
+            raise TimeoutError
+        content = '{"verdict":"abstain"}' if len(calls) == 1 else "oops"
+        return {"done": True, "done_reason": "stop", "message": {"content": content, "thinking": "private"}}
+
+    monkeypatch.setattr(run, "request", request)
+    monkeypatch.setattr(run, "monotonic", lambda: 2700 if len(calls) == 3 else 0)
+    with pytest.raises(ValueError, match="digest"):
+        run.run(m, "wrong", out)
+    assert not out.exists() and not calls
+    monkeypatch.setattr(sys, "argv", ["run", str(manifest), "local", str(out)])
+    run.main()
+    assert len(calls) == 3
+    assert all(set(json.loads(line)) == {"key", "view", "verdict"} for line in out.read_text().splitlines())
+    partial = read_score(manifest, out)
+    assert partial["unscored"] == {"abstain": 1, "malformed": 1, "error": 1, "missing": 61}
+    assert partial["tasks"] == 0 and not partial["complete"]
+    assert partial["unavailable_pairs"] == 22
