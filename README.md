@@ -40,6 +40,8 @@ The [reproduce workflow](https://github.com/pdj555/agent-harness/actions/workflo
 
 The original set covers three small functions with clear docstrings. [See which attacks still get through](#limits).
 
+[How much can a second coding agent add?](research/overlap/) On SWE-bench Verified, GPT-5.2 Codex resolved 30 of the 122 issues Claude Opus 4.6 missed. Both missed 92.
+
 [When is a task complete?](research/completion/) Replay two scripted experiments where a passing test hides a bad write or the right final state hides a second action.
 
 [Does log order change the verdict?](research/review_order/) A local model changed 7 of 22 verdicts when the same events appeared newest first. It also changed 1 of 10 on exact repeats.
